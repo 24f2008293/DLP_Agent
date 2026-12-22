@@ -1,0 +1,11 @@
+# Pinned so the demo machine behaves like the dev machine (plan 5.5)
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-exporter-otlp-proto-http==1.46.2
+pydantic==2.13.5
+PyYAML==6.0.3
+cryptography==50.0.1
+requests==2.34.2
+
+# tests
+pytest==9.1.1

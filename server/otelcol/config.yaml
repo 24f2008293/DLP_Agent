@@ -1,0 +1,38 @@
+# OpenTelemetry Collector config, Option A (plan Section 2):
+# receive OTLP/HTTP over TLS, check the bearer token, write events to a JSON file.
+#
+# Needs the CONTRIB distribution (otelcol-contrib): the bearertokenauth extension
+# and the file exporter are not in the core build.
+#
+# Run from this folder:
+#   $env:DLP_COLLECTOR_TOKEN = "<same token as the agent>"
+#   .\otelcol-contrib.exe --config config.yaml
+
+extensions:
+  bearertokenauth:
+    scheme: "Bearer"
+    token: ${env:DLP_COLLECTOR_TOKEN}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        tls:
+          cert_file: ../certs/server.crt
+          key_file: ../certs/server.key
+        auth:
+          authenticator: bearertokenauth
+
+exporters:
+  file:
+    path: ./events.json         # one JSON line per OTLP batch
+  debug:
+    verbosity: basic            # prints a short line per batch to the console
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [file, debug]

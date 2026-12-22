@@ -1,0 +1,24 @@
+# Endpoint DLP agent configuration.
+# Relative paths are resolved from the folder that contains this file.
+
+agent:
+  id_file: data/agent_id          # persistent agent UUID, created on first run
+  log_file: data/agent.log
+  log_level: INFO                 # DEBUG, INFO, WARNING, ERROR, CRITICAL
+
+server:
+  endpoint: https://localhost:4318/v1/logs   # OTLP/HTTP logs endpoint of the Collector
+  ca_cert: server/certs/ca.crt               # CA that signed the Collector's TLS certificate
+  token_env: DLP_AGENT_TOKEN                 # the token is read from this environment variable
+  timeout_seconds: 10
+
+buffer:                           # used from Step 5
+  path: data/buffer.db
+  max_events: 100000
+
+intervals:                        # used from Step 3
+  app_inventory_seconds: 900
+  process_scan_seconds: 60
+  heartbeat_seconds: 60
+
+watched_folders: []               # used from Step 8, e.g. - C:\Users\Public\Documents

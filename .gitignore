@@ -1,0 +1,20 @@
+# runtime data: agent ID, buffer, logs
+data/
+
+# generated certificates and keys: never commit
+server/certs/*.crt
+server/certs/*.key
+
+# Collector output and binaries
+server/otelcol/events.json
+server/otelcol/*.exe
+server/otelcol/*.tar.gz
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# secrets
+.env
