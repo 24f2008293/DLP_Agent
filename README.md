@@ -4,8 +4,9 @@ A Wazuh-like endpoint agent: inventories apps and processes, detects sensitive
 data (credit card, Aadhaar, PAN), and sends every event to an OpenTelemetry
 Collector → Loki → Grafana stack over TLS with a bearer token.
 
-**Status:** Steps 1–3 done (skeleton, config, agent ID, schema, secure OTLP
-sending, app and process collectors). Buffer and detector come next.
+**Status:** Steps 1–4 done (skeleton, config, agent ID, schema, app and process
+collectors, inventory delivered to the Collector over TLS + token). Buffer and
+detector come next.
 
 ## Layout
 
@@ -92,6 +93,16 @@ python -m agent.main --send-inventory     # sends one snapshot of both to the Co
 ```
 Run each once as a normal user and once in an **Administrator** PowerShell,
 and note the difference (see "Admin rights" below).
+
+**9. End-to-end check (Step 4)**
+
+Close any running Collector, then double-click `scripts\step4_check.bat` and
+paste your token. It starts the Collector, sends the inventory, tries a wrong
+token, and verifies `server\otelcol\events.json` with `scripts\verify_events.py`.
+Expected: `RESULT: PASS`, and the wrong-token send rejected with 401.
+
+Last run (Pookie, Windows 11): 397 events (57 apps, 340 processes), 0 malformed,
+0 duplicates; wrong token rejected with 401 Unauthorized.
 
 ## Collectors: what they cover
 
