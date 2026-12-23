@@ -4,8 +4,8 @@ A Wazuh-like endpoint agent: inventories apps and processes, detects sensitive
 data (credit card, Aadhaar, PAN), and sends every event to an OpenTelemetry
 Collector → Loki → Grafana stack over TLS with a bearer token.
 
-**Status:** Steps 1–2 done (skeleton, config, agent ID, schema, secure OTLP
-sending). Collectors, buffer and detector come next.
+**Status:** Steps 1–3 done (skeleton, config, agent ID, schema, secure OTLP
+sending, app and process collectors). Buffer and detector come next.
 
 ## Layout
 
@@ -15,7 +15,9 @@ agent/
   schema.py            fixed, versioned event envelope (schema 1.0)
   config/              config.yaml loader + persistent agent ID
   exporter/otlp.py     OTLP/HTTP sender (TLS + token), returns True only on confirmed send
-  collectors/          OS-abstraction interface (Step 3 adds Windows collectors)
+  collectors/          OS-abstraction interface + build_collectors() per OS
+    process_scan.py    running processes (psutil, cross-platform)
+    windows/           app_inventory.py (registry Uninstall keys), registry.py
   detector/            Step 6
   buffer/              Step 5
 server/
@@ -56,15 +58,17 @@ To generate a random one: `python -c "import secrets; print(secrets.token_urlsaf
 
 **5. Start the Collector** (separate PowerShell window, with `DLP_COLLECTOR_TOKEN` set)
 
-Download **otelcol-contrib** for `windows_amd64` from the
+Pinned version: **otelcol-contrib 0.167.0**. From the
 [opentelemetry-collector-releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases)
-page (the *contrib* build, not the core one), extract `otelcol-contrib.exe`
-into `server\otelcol\`, then:
+page, open release v0.167.0, click "Show all assets" and download
+`otelcol-contrib_0.167.0_windows_amd64.tar.gz` (the *contrib* build). Then:
 ```powershell
+tar -xzf otelcol-contrib_0.167.0_windows_amd64.tar.gz      # gives otelcol-contrib.exe
+Move-Item otelcol-contrib.exe server\otelcol\
 cd server\otelcol
 .\otelcol-contrib.exe --config config.yaml
 ```
-Write the version you downloaded into this README so every machine uses the same one.
+Wait for "Everything is ready". It keeps running until you press Ctrl+C.
 
 **6. Check the agent**
 ```powershell
@@ -79,6 +83,44 @@ Collector window. Run it again: the agent ID stays the same.
 $env:DLP_AGENT_TOKEN = "wrong"
 python -m agent.main --send-test-event   # should fail, nothing new in events.json
 ```
+
+**8. Apps and processes (Step 3)**
+```powershell
+python -m agent.main --list-apps          # compare with Settings > Apps > Installed apps
+python -m agent.main --list-processes     # compare with Task Manager > Details
+python -m agent.main --send-inventory     # sends one snapshot of both to the Collector
+```
+Run each once as a normal user and once in an **Administrator** PowerShell,
+and note the difference (see "Admin rights" below).
+
+## Collectors: what they cover
+
+**Installed apps** come from the registry Uninstall keys: HKLM 64-bit, HKLM
+32-bit (WOW6432Node), and `HKEY_USERS\<SID>` for every logged-in user.
+HKEY_USERS is used instead of HKCU so per-user apps are still found when the
+agent runs as a Windows service (where HKCU belongs to SYSTEM). Entries that
+Windows hides are skipped: no DisplayName, `SystemComponent=1`, updates
+(`ParentKeyName`, `ReleaseType` Update/Hotfix).
+
+Known differences from Settings > Installed apps:
+- Microsoft Store (UWP) apps are not included (they are not in the Uninstall keys).
+- Per-user apps of users who are not logged in are not included.
+
+**Processes** come from psutil: name, PID, parent PID, exe path, user, start
+time. Command lines are not collected because they can contain passwords.
+
+`registry_view` says which registry view an app is registered in (64-bit or
+32-bit/WOW6432Node). It is not always the app's own architecture: some 64-bit
+apps, like Chrome, register in the 32-bit view.
+
+Each scan is sent as a snapshot: one event per app or process, all sharing
+one `snapshot_id`. Step 7 changes apps to send only changes.
+
+**Admin rights:** as a normal user, the user of system, service and other
+users' processes is empty (Access Denied); exe paths are still visible.
+As Administrator or as a service, users are filled in. App inventory works
+the same either way. Kernel/protected processes (System, Idle, Registry,
+MemCompression, Secure System) never have an exe path.
 
 ## How an event maps to OpenTelemetry
 
