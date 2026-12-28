@@ -1,0 +1,106 @@
+"""policy.yaml: controls DLP behaviour without code changes (plan Step 10).
+
+The agent checks the file's modification time every few seconds and reloads
+it when it changes. An invalid policy is rejected and the previous one is kept.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from agent.detector import DEFAULT_ENABLED, RULES
+
+log = logging.getLogger(__name__)
+
+SEVERITIES = {"info", "warning", "critical"}
+
+
+class RulesPolicy(BaseModel):
+    enabled: list[str] = Field(default_factory=lambda: list(DEFAULT_ENABLED))
+    severity: dict[str, str] = {}
+    bulk_thresholds: dict[str, int] = {}
+
+    @field_validator("enabled")
+    @classmethod
+    def _known_rules(cls, v: list[str]) -> list[str]:
+        unknown = [r for r in v if r not in RULES]
+        if unknown:
+            raise ValueError(f"unknown rule(s): {unknown}. Known: {sorted(RULES)}")
+        return v
+
+    @field_validator("severity")
+    @classmethod
+    def _known_severities(cls, v: dict[str, str]) -> dict[str, str]:
+        bad = {k: s for k, s in v.items() if k not in RULES or s not in SEVERITIES}
+        if bad:
+            raise ValueError(f"invalid severity entries: {bad}")
+        return v
+
+
+class FileScanPolicy(BaseModel):
+    extensions: list[str] = [".txt", ".csv", ".tsv", ".log", ".json", ".xml", ".md", ".ini",
+                             ".yaml", ".yml", ".sql", ".html", ".docx", ".xlsx"]
+    max_file_mb: float = Field(default=20, gt=0, le=500)
+    debounce_seconds: float = Field(default=2, ge=0, le=60)
+    alert_dedup_minutes: float = Field(default=60, ge=0)
+    removable_drive_severity: str = "critical"
+
+    @field_validator("extensions")
+    @classmethod
+    def _lower_dot(cls, v: list[str]) -> list[str]:
+        return [e.lower() if e.startswith(".") else "." + e.lower() for e in v]
+
+
+class UsbPolicy(BaseModel):
+    enabled: bool = True
+    poll_seconds: float = Field(default=3, ge=1, le=60)
+    scan_removable_drives: bool = True
+
+
+class Policy(BaseModel):
+    watched_folders: list[str] = []
+    rules: RulesPolicy = RulesPolicy()
+    file_scanning: FileScanPolicy = FileScanPolicy()
+    usb: UsbPolicy = UsbPolicy()
+
+    def folders(self) -> list[Path]:
+        return [Path(os.path.expandvars(os.path.expanduser(f))) for f in self.watched_folders]
+
+
+def load_policy(path: Path) -> Policy:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    return Policy(**raw)
+
+
+class PolicyManager:
+    """Holds the current policy and reloads it when policy.yaml changes."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._mtime: float | None = None
+        self.policy = Policy()
+        self.reload_if_changed(force=True)
+
+    def reload_if_changed(self, force: bool = False) -> bool:
+        try:
+            mtime = self.path.stat().st_mtime
+        except FileNotFoundError:
+            if force:
+                log.warning("No policy file at %s; using built-in defaults", self.path)
+            return False
+        if not force and mtime == self._mtime:
+            return False
+        self._mtime = mtime
+        try:
+            self.policy = load_policy(self.path)
+        except (ValidationError, yaml.YAMLError, ValueError) as e:
+            log.error("policy.yaml is invalid; keeping the previous policy:\n%s", e)
+            return False
+        log.info("Policy loaded: %d rule(s), %d watched folder(s)",
+                 len(self.policy.rules.enabled), len(self.policy.watched_folders))
+        return True

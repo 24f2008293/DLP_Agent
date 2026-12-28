@@ -20,3 +20,9 @@ __pycache__/
 # secrets
 .env
 .pytest-tmp/
+
+# Loki / Grafana binaries and data (downloaded separately)
+server/loki/*.exe
+server/loki/*.zip
+server/loki/loki-data/
+server/grafana/

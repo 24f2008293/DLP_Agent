@@ -4,9 +4,13 @@ A Wazuh-like endpoint agent: inventories apps and processes, detects sensitive
 data (credit card, Aadhaar, PAN), and sends every event to an OpenTelemetry
 Collector → Loki → Grafana stack over TLS with a bearer token.
 
-**Status:** Steps 1–5 done (skeleton, config, agent ID, schema, app and process
-collectors, delivery over TLS + token, SQLite buffer with retry). The detector
-comes next.
+**Status:** Steps 1–12 done: inventory, sensitive-data detection (incl. GST /
+audit data), file and USB monitoring, app change reporting, policy file,
+reliable delivery, auto-start and hardening, Loki + Grafana dashboard.
+Demo walkthrough: [docs/DEMO.md](docs/DEMO.md).
+
+**Quick demo start:** download Loki and Grafana (see "Dashboard" below), then
+double-click `scripts\start_demo.bat`.
 
 ## Layout
 
@@ -18,12 +22,19 @@ agent/
   exporter/otlp.py     OTLP/HTTP sender (TLS + token), returns True only on confirmed send
   collectors/          OS-abstraction interface + build_collectors() per OS
     process_scan.py    running processes (psutil, cross-platform)
-    windows/           app_inventory.py (registry Uninstall keys), registry.py
-  detector/            Step 6
+    file_monitor.py    watched folders + USB drives, debounce, scan, dedup alerts
+    extract.py         text from txt/csv/json/... and Word .docx / Excel .xlsx
+    app_diff.py        installed / removed / updated apps between full snapshots
+    windows/           app_inventory.py (registry), usb.py (drive polling), registry.py
+  detector/            rules.py (13+ data types), checksums.py (Luhn, Verhoeff, GSTIN)
+  policy.py            policy.yaml loader with hot reload
   buffer/              SQLite buffer (store.py) + sender thread with retry (sender.py)
 server/
   certs/generate_certs.py   makes a dev CA + Collector certificate
-  otelcol/config.yaml       Collector config (Option A: JSON file output)
+  otelcol/config.yaml       Collector config: JSON file + Loki
+  loki/loki-config.yaml     Loki config (put loki.exe here)
+  grafana-config/           Grafana datasource + dashboard JSON (Grafana itself goes in server/grafana/)
+policy.yaml            what to watch and detect (Step 10)
 tests/                 unit tests + a fake Collector for TLS/token tests
 config.yaml            agent config
 ```
@@ -119,6 +130,86 @@ python -m agent.main --buffer-status    # in another window: events waiting
 ```
 Stop the Collector while `--run` is going: events pile up in the buffer.
 Start it again: the buffer drains and nothing is lost.
+
+## Sensitive data detected (Step 6)
+
+| Rule | What | Validation | Default severity |
+| --- | --- | --- | --- |
+| credit_card_number | Card numbers, any spacing | Luhn | critical |
+| aadhaar_number | Aadhaar | Verhoeff; plain 12 digits only next to an "Aadhaar/UID" label | critical |
+| pan_number | PAN | 4th char = holder type | critical |
+| gstin | GST registration number | state code + mod-36 check character | warning (critical in bulk) |
+| tan_number | TAN | format | warning |
+| cin_number | Company CIN | format incl. company type | info |
+| udyam_number | MSME Udyam number | state code | info |
+| ifsc_code | Bank IFSC | format | info |
+| bank_account_number | Bank account number | only next to "A/c / Account No" | critical |
+| passport_number | Indian passport | only next to "Passport" | critical |
+| voter_id | Voter ID (EPIC) | format | warning |
+| saved_password | `password: ...` in files (GST / IT portal logins) | | critical |
+| private_key | PEM private keys | | critical |
+| financial_document | GSTR-3B/1/9, Form 26AS, Form 3CD, Balance Sheet, P&L, Trial Balance, "Strictly Confidential" | | warning |
+| email_address, phone_india | Tier 3, off by default | | info |
+
+- **Bulk rule:** `policy.yaml -> rules.bulk_thresholds`: e.g. 10+ different GSTINs
+  in one file (a client list) makes the alert critical.
+- **Redaction:** only a count and up to 3 masked samples leave the detector
+  (`4111-XXXX-XXXX-1111`, `XXXX XXXX 1234`, `27XXXXXXXXXX1ZV`, `password=********`).
+- **Try it:** `.venv\Scripts\python.exe -m agent.main --scan-file data\demo_files\Client_Master_FY2025-26.xlsx`
+
+## File and USB monitoring (Steps 8, 9)
+
+- Folders in `policy.yaml -> watched_folders` (and all subfolders) are watched.
+- A changed file is scanned once it has been quiet for `debounce_seconds`;
+  locked files are retried; files above `max_file_mb` are logged, not scanned.
+- Scanned types: text-like files plus Word `.docx` and Excel `.xlsx`.
+- Same file content + same rule alerts once per `alert_dedup_minutes`.
+- Removable drives (pen drives, SD cards) are detected by polling drive letters
+  every few seconds: `usb` events (inserted / removed, label, volume serial,
+  size), and the drive is watched automatically. Any hit on a USB drive becomes
+  `critical` and is tagged `possible_exfiltration` (best-effort, see DEMO.md).
+
+## App change reporting (Step 7)
+
+The first scan (and one per `app_full_snapshot_seconds`, default daily) sends the
+full list; scans in between send only `installed` / `removed` / `updated` events.
+State is kept in `data/app_snapshot.json`.
+
+## Policy (Step 10)
+
+Edit `policy.yaml` while the agent runs: it is re-read within ~5 s. Enabled
+rules, severities, bulk thresholds, watched folders, file types and size, dedup
+window and USB settings are all there. An invalid policy is rejected (logged)
+and the previous one stays in force.
+
+## Dashboard (Step 12)
+
+Downloads (not in Git):
+- **Loki**: `loki-windows-amd64.exe.zip` from https://github.com/grafana/loki/releases -> extract into `server\loki\`
+- **Grafana**: "Standalone Windows Binaries" zip from https://grafana.com/grafana/download?platform=windows -> extract into `server\grafana\`
+
+`scripts\start_demo.bat` finds both, provisions the Loki datasource and the
+**DLP Agent Overview** dashboard (`server/grafana-config/dashboards/dlp-overview.json`),
+and opens http://localhost:3000/d/dlp-agent-overview. Panels: critical alerts,
+all alerts, USB events, agents online, alerts by rule and severity, latest
+alerts (redacted), USB events, app changes, apps per host, process events,
+event timeline. The "Critical DLP alerts" tile turns red when there is any.
+
+Loki labels stay low-cardinality (`service_name`); everything else is read from
+the JSON body with `| json`, e.g.
+`{service_name="dlp-agent"} | json event_type="event_type", rule="details.rule" | event_type="dlp_alert"`.
+
+## Running as a service and hardening (Step 11)
+
+In an **Administrator** PowerShell in the project folder:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1    # start at boot as SYSTEM, restart on failure
+powershell -ExecutionPolicy Bypass -File scripts\harden_permissions.ps1   # lock config, policy and data\
+.venv\Scripts\python.exe scripts\audit_leaks.py                          # no full sensitive values in logs/buffer/output
+```
+The agent runs from Task Scheduler as SYSTEM (built into Windows, no extra
+download). The token is stored as a machine environment variable, never in Git.
+Undo: `uninstall_autostart.ps1`, `harden_permissions.ps1 -Undo`.
 
 ## Reliable delivery: how the buffer works
 

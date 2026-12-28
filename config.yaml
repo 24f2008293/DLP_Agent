@@ -22,5 +22,6 @@ intervals:                        # how often --run collects
   app_inventory_seconds: 900
   process_scan_seconds: 60
   heartbeat_seconds: 60
+  app_full_snapshot_seconds: 86400  # full app list once a day; only changes in between
 
-watched_folders: []               # used from Step 8, e.g. - C:\Users\Public\Documents
+policy_file: policy.yaml          # what to watch and detect (Step 10)

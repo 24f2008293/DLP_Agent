@@ -9,6 +9,7 @@
     python -m agent.main --buffer-status     # Step 5: how many events are waiting in the buffer
     python -m agent.main --queue-test-events 1000   # Step 5: put numbered test events in the buffer
     python -m agent.main --flush             # Step 5: send everything in the buffer, then exit
+    python -m agent.main --scan-file X.xlsx  # Step 6/8: scan one file and print what it contains
 
 Add --config path\\to\\config.yaml if config.yaml is not in the current folder.
 """
@@ -22,6 +23,7 @@ import logging.handlers
 import sys
 import time
 import uuid
+from pathlib import Path
 
 from agent import __version__
 from agent.config import ConfigError, get_or_create_agent_id, load_config
@@ -128,9 +130,12 @@ def flush_buffer(cfg, factory, buffer, timeout: float = 60) -> bool:
 
 
 def run_forever(cfg, factory) -> int:
-    """Collect on the configured intervals, write to the buffer, send in the background."""
+    """Collect on intervals, watch files and USB drives, buffer, send in the background."""
     from agent.buffer import SenderThread
     from agent.collectors import build_collectors
+    from agent.collectors.app_diff import AppDiffCollector
+    from agent.collectors.file_monitor import FileMonitor
+    from agent.policy import PolicyManager
 
     try:
         sender = make_sender(cfg, factory)
@@ -142,43 +147,114 @@ def run_forever(cfg, factory) -> int:
                           retry_max_seconds=cfg.buffer.retry_max_seconds)
     thread.start()
 
+    pm = PolicyManager(cfg.resolve(cfg.policy_file))
     collectors = build_collectors(factory)
+    if "app_inventory" in collectors:          # Step 7: report only changes between full snapshots
+        collectors["app_inventory"] = AppDiffCollector(
+            factory, collectors["app_inventory"], cfg.resolve(cfg.agent.id_file).parent / "app_snapshot.json",
+            cfg.intervals.app_full_snapshot_seconds)
+
+    data_dir = cfg.resolve(cfg.buffer.path).parent
+    files = FileMonitor(factory, pm.policy, ignore_dirs=[data_dir, cfg.config_dir / "server"])
+    files.start()
+
+    def apply_policy():
+        files.policy = pm.policy
+        folders = pm.policy.folders()
+        for f in folders:
+            if not f.exists():
+                try:
+                    f.mkdir(parents=True, exist_ok=True)
+                    log.info("Created watched folder %s", f)
+                except OSError as e:
+                    log.warning("Cannot create watched folder %s: %s", f, e)
+        files.set_folders(folders)
+    apply_policy()
+
+    usb = None
+    if factory.os == "windows":
+        from agent.collectors.windows.usb import UsbMonitor
+        usb = UsbMonitor(factory)
+
     intervals = {
         "process_scan": cfg.intervals.process_scan_seconds,
         "app_inventory": cfg.intervals.app_inventory_seconds,
         "heartbeat": cfg.intervals.heartbeat_seconds,
+        "policy": 5,
+        "usb": pm.policy.usb.poll_seconds,
     }
-    next_due = {name: 0.0 for name in intervals if name == "heartbeat" or name in collectors}
+    next_due = {name: 0.0 for name in intervals}
     log.info("Running. Intervals: %s. Press Ctrl+C to stop.", intervals)
+
+    def store(name, events):
+        if not events:
+            return
+        buffer.put(events)
+        alerts = sum(e.event_type == EventType.DLP_ALERT for e in events)
+        log.info("%s: %d event(s)%s buffered (buffer now %d)", name, len(events),
+                 f", {alerts} DLP alert(s)," if alerts else "", buffer.count())
+        thread.wake()
 
     try:
         while True:
             now = time.monotonic()
-            for name, due in next_due.items():
-                if now < due:
+            for name in list(next_due):
+                if now < next_due[name]:
                     continue
                 next_due[name] = now + intervals[name]
                 try:
                     if name == "heartbeat":
-                        events = [factory.make(EventType.AGENT_HEARTBEAT, {
+                        store(name, [factory.make(EventType.AGENT_HEARTBEAT, {
                             "agent_version": __version__,
                             "buffered_events": buffer.count(),
-                        })]
-                    else:
-                        events = collectors[name].collect()
+                            "watched_folders": files.watched(),
+                        })])
+                    elif name == "policy":
+                        if pm.reload_if_changed():
+                            apply_policy()
+                            intervals["usb"] = pm.policy.usb.poll_seconds
+                    elif name == "usb":
+                        if usb and pm.policy.usb.enabled:
+                            events, added, removed = usb.poll()
+                            for d in added:
+                                files.watch(Path(d), removable=True)
+                            for d in removed:
+                                files.unwatch(Path(d))
+                            store("usb", events)
+                    elif name in collectors:
+                        store(name, collectors[name].collect())
                 except Exception:
-                    log.exception("Collector %s failed; will retry next interval", name)
-                    continue
-                buffer.put(events)
-                log.info("%s: %d event(s) buffered (buffer now %d)", name, len(events), buffer.count())
-                thread.wake()
+                    log.exception("%s failed; will retry next interval", name)
+            try:
+                store("file_monitor", files.process_due())
+            except Exception:
+                log.exception("file monitor failed")
             time.sleep(1)
     except KeyboardInterrupt:
         log.info("Stopping...")
     finally:
+        files.stop()
         thread.stop()
         sender.shutdown()
         buffer.close()
+    return 0
+
+
+def scan_file(cfg, factory, path: str) -> int:
+    """Scan one file with the current policy and print what was found (no sending)."""
+    from agent.collectors.file_monitor import FileMonitor
+    from agent.policy import PolicyManager
+    pm = PolicyManager(cfg.resolve(cfg.policy_file))
+    events = FileMonitor(factory, pm.policy).scan_now(Path(path))
+    alerts = [e for e in events if e.event_type == EventType.DLP_ALERT]
+    info = events[0].details if events else {}
+    print(f"File: {path}")
+    if "scan_skipped" in info:
+        print(f"Not scanned: {info['scan_skipped']}")
+    print(f"DLP alerts: {len(alerts)}")
+    for e in alerts:
+        d = e.details
+        print(f"  [{e.severity.value:<8}] {d['rule']:<22} x{d['match_count']:<4} e.g. {', '.join(d['redacted_samples'])}")
     return 0
 
 
@@ -200,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="put N numbered test events in the buffer (no sending)")
     parser.add_argument("--flush", action="store_true",
                         help="send everything in the buffer, then exit")
+    parser.add_argument("--scan-file", metavar="PATH",
+                        help="scan one file for sensitive data and print the result")
     parser.add_argument("--flush-timeout", type=float, default=60, metavar="SECONDS",
                         help="give up flushing after this many seconds (default 60)")
     args = parser.parse_args(argv)
@@ -259,6 +337,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.run:
         return run_forever(cfg, factory)
+
+    if args.scan_file:
+        return scan_file(cfg, factory, args.scan_file)
 
     if args.buffer_status:
         buffer = open_buffer(cfg)

@@ -1,0 +1,652 @@
+{
+  "uid": "dlp-agent-overview",
+  "title": "DLP Agent Overview",
+  "tags": [
+    "dlp",
+    "endpoint"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Critical DLP alerts",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum(count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" | event_type=\"dlp_alert\" | severity=\"critical\" [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Critical alerts in the selected time range",
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "All DLP alerts",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum(count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" | event_type=\"dlp_alert\" [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "USB drive events",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum(count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" | event_type=\"usb\" [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Agents online (last 5 min)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "count(sum by (hostname) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" | event_type=\"agent_heartbeat\" [5m])))",
+          "queryType": "instant"
+        }
+      ],
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Agents that sent a heartbeat in the last 5 minutes",
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "bargauge",
+      "title": "DLP alerts by rule (selected time range)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (rule) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\" | event_type=\"dlp_alert\" [$__range]))",
+          "queryType": "instant",
+          "legendFormat": "{{rule}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "continuous-YlRd"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "piechart",
+      "title": "DLP alerts by severity (selected time range)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (severity) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" | event_type=\"dlp_alert\" [$__range]))",
+          "queryType": "instant",
+          "legendFormat": "{{severity}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warning"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "info"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value"
+          ]
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "displayLabels": [
+          "value"
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "type": "logs",
+      "title": "Latest DLP alerts (redacted)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\" | event_type=\"dlp_alert\" | line_format \"{{.severity}} | {{.hostname}} | {{.rule}} x{{.count}} | {{.file}} | e.g. {{.sample}} | usb={{.usb}}\"",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "showLabels": false,
+        "showCommonLabels": false,
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 8,
+      "type": "logs",
+      "title": "USB drive events",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", action=\"details.action\", drive=\"details.drive\", label=\"details.label\", serial=\"details.volume_serial\" | event_type=\"usb\" | line_format \"{{.hostname}} | {{.action}} | {{.drive}} | label={{.label}} | serial={{.serial}}\"",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "showLabels": false,
+        "showCommonLabels": false,
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "App changes (installed / removed / updated)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", action=\"details.action\", name=\"details.name\", version=\"details.version\", prev=\"details.previous_version\" | event_type=\"app_inventory\" | action=~\"installed|removed|updated\" | line_format \"{{.hostname}} | {{.action}} | {{.name}} {{.version}} (was {{.prev}})\"",
+          "queryType": "range"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "showLabels": false,
+        "showCommonLabels": false,
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Installed apps per host (latest full snapshot)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "max by (hostname) (sum by (hostname, snapshot) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", action=\"details.action\", snapshot=\"details.snapshot_id\" | event_type=\"app_inventory\" | action=\"snapshot\" [$__range])))",
+          "queryType": "instant",
+          "legendFormat": "{{hostname}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "displayName": "${__series.name}"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Process events per host",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (hostname) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\" | event_type=\"process\" [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "{{hostname}}"
+        }
+      ],
+      "gridPos": {
+        "x": 8,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "fillOpacity": 15,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Event timeline by type",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (event_type) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\" [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "{{event_type}}"
+        }
+      ],
+      "gridPos": {
+        "x": 16,
+        "y": 28,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ],
+  "editable": true,
+  "graphTooltip": 1,
+  "description": "Endpoint monitoring and DLP agent: alerts, USB, apps, processes. All sensitive values are redacted by the agent."
+}

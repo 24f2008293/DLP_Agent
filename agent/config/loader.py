@@ -63,6 +63,7 @@ class IntervalsSection(BaseModel):
     app_inventory_seconds: int = Field(default=900, ge=10)
     process_scan_seconds: int = Field(default=60, ge=5)
     heartbeat_seconds: int = Field(default=60, ge=5)
+    app_full_snapshot_seconds: int = Field(default=86400, ge=60)
 
 
 class AgentConfig(BaseModel):
@@ -70,7 +71,8 @@ class AgentConfig(BaseModel):
     server: ServerSection
     buffer: BufferSection = BufferSection()
     intervals: IntervalsSection = IntervalsSection()
-    watched_folders: list[Path] = []
+    watched_folders: list[Path] = []     # older setting; policy.yaml watched_folders is used now
+    policy_file: Path = Path("policy.yaml")
 
     # Set by load_config, not read from the file
     config_dir: Path = Path(".")

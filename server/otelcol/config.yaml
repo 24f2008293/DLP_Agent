@@ -1,5 +1,5 @@
-# OpenTelemetry Collector config, Option A (plan Section 2):
-# receive OTLP/HTTP over TLS, check the bearer token, write events to a JSON file.
+# OpenTelemetry Collector config: receive OTLP/HTTP over TLS, check the bearer
+# token, write events to a JSON file (Option A) AND to Loki (Option B).
 #
 # Needs the CONTRIB distribution (otelcol-contrib): the bearertokenauth extension
 # and the file exporter are not in the core build.
@@ -7,6 +7,7 @@
 # Run from this folder:
 #   $env:DLP_COLLECTOR_TOKEN = "<same token as the agent>"
 #   .\otelcol-contrib.exe --config config.yaml
+# If Loki is not running, the file output still works; the Loki exporter retries.
 
 extensions:
   bearertokenauth:
@@ -27,6 +28,10 @@ receivers:
 exporters:
   file:
     path: ./events.json         # one JSON line per OTLP batch
+  otlphttp/loki:
+    endpoint: http://localhost:3100/otlp   # Loki's native OTLP endpoint (Loki 3.x)
+    tls:
+      insecure: true            # Loki runs on the same machine
   debug:
     verbosity: basic            # prints a short line per batch to the console
 
@@ -35,4 +40,4 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
-      exporters: [file, debug]
+      exporters: [file, otlphttp/loki, debug]
