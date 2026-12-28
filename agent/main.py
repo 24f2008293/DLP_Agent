@@ -4,7 +4,11 @@
     python -m agent.main --send-test-event   # Step 1: send it to the Collector
     python -m agent.main --list-apps         # Step 3: print installed apps
     python -m agent.main --list-processes    # Step 3: print running processes
-    python -m agent.main --send-inventory    # Step 3/4: send apps + processes to the Collector
+    python -m agent.main --send-inventory    # Step 3/4: collect apps + processes, buffer, send
+    python -m agent.main --run               # Step 5: run continuously (collect on intervals, buffer, send)
+    python -m agent.main --buffer-status     # Step 5: how many events are waiting in the buffer
+    python -m agent.main --queue-test-events 1000   # Step 5: put numbered test events in the buffer
+    python -m agent.main --flush             # Step 5: send everything in the buffer, then exit
 
 Add --config path\\to\\config.yaml if config.yaml is not in the current folder.
 """
@@ -16,6 +20,8 @@ import ctypes
 import logging
 import logging.handlers
 import sys
+import time
+import uuid
 
 from agent import __version__
 from agent.config import ConfigError, get_or_create_agent_id, load_config
@@ -99,6 +105,83 @@ def print_processes(procs: list[dict]) -> None:
           f"{no_exe} without exe path: kernel/protected)")
 
 
+def open_buffer(cfg):
+    from agent.buffer import EventBuffer
+    return EventBuffer(cfg.resolve(cfg.buffer.path), cfg.buffer.max_events)
+
+
+def flush_buffer(cfg, factory, buffer, timeout: float = 60) -> bool:
+    from agent.buffer import flush
+    try:
+        sender = make_sender(cfg, factory)
+    except ConfigError as e:
+        log.error("%s", e)
+        return False
+    sent, empty = flush(buffer, sender, cfg.buffer.batch_size, timeout_seconds=timeout)
+    sender.shutdown()
+    if empty:
+        log.info("Sent %d event(s); buffer is empty", sent)
+    else:
+        log.error("Sent %d event(s); %d still in buffer (Collector unreachable?). "
+                  "They are kept and will be sent later.", sent, buffer.count())
+    return empty
+
+
+def run_forever(cfg, factory) -> int:
+    """Collect on the configured intervals, write to the buffer, send in the background."""
+    from agent.buffer import SenderThread
+    from agent.collectors import build_collectors
+
+    try:
+        sender = make_sender(cfg, factory)
+    except ConfigError as e:
+        log.error("%s", e)
+        return 2
+    buffer = open_buffer(cfg)
+    thread = SenderThread(buffer, sender, batch_size=cfg.buffer.batch_size,
+                          retry_max_seconds=cfg.buffer.retry_max_seconds)
+    thread.start()
+
+    collectors = build_collectors(factory)
+    intervals = {
+        "process_scan": cfg.intervals.process_scan_seconds,
+        "app_inventory": cfg.intervals.app_inventory_seconds,
+        "heartbeat": cfg.intervals.heartbeat_seconds,
+    }
+    next_due = {name: 0.0 for name in intervals if name == "heartbeat" or name in collectors}
+    log.info("Running. Intervals: %s. Press Ctrl+C to stop.", intervals)
+
+    try:
+        while True:
+            now = time.monotonic()
+            for name, due in next_due.items():
+                if now < due:
+                    continue
+                next_due[name] = now + intervals[name]
+                try:
+                    if name == "heartbeat":
+                        events = [factory.make(EventType.AGENT_HEARTBEAT, {
+                            "agent_version": __version__,
+                            "buffered_events": buffer.count(),
+                        })]
+                    else:
+                        events = collectors[name].collect()
+                except Exception:
+                    log.exception("Collector %s failed; will retry next interval", name)
+                    continue
+                buffer.put(events)
+                log.info("%s: %d event(s) buffered (buffer now %d)", name, len(events), buffer.count())
+                thread.wake()
+            time.sleep(1)
+    except KeyboardInterrupt:
+        log.info("Stopping...")
+    finally:
+        thread.stop()
+        sender.shutdown()
+        buffer.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Endpoint monitoring and DLP agent")
     parser.add_argument("--config", default="config.yaml", help="path to config.yaml")
@@ -108,7 +191,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-apps", action="store_true", help="print installed applications")
     parser.add_argument("--list-processes", action="store_true", help="print running processes")
     parser.add_argument("--send-inventory", action="store_true",
-                        help="send one app + process snapshot to the Collector")
+                        help="collect one app + process snapshot, buffer it and send it")
+    parser.add_argument("--run", action="store_true",
+                        help="run continuously: collect on intervals, buffer, send in background")
+    parser.add_argument("--buffer-status", action="store_true",
+                        help="show how many events are waiting in the local buffer")
+    parser.add_argument("--queue-test-events", type=int, metavar="N",
+                        help="put N numbered test events in the buffer (no sending)")
+    parser.add_argument("--flush", action="store_true",
+                        help="send everything in the buffer, then exit")
+    parser.add_argument("--flush-timeout", type=float, default=60, metavar="SECONDS",
+                        help="give up flushing after this many seconds (default 60)")
     args = parser.parse_args(argv)
 
     try:
@@ -156,12 +249,41 @@ def main(argv: list[str] | None = None) -> int:
                 found = c.collect()
                 log.info("%s: %d events", name, len(found))
                 events += found
-            if send_events(cfg, factory, events):
-                log.info("Sent %d inventory events to %s", len(events), cfg.server.endpoint)
-                return 0
-            log.error("Inventory was NOT delivered (no buffer yet; Step 5 adds it)")
-            return 1
+            buffer = open_buffer(cfg)
+            buffer.put(events)
+            log.info("Buffered %d inventory events", len(events))
+            ok = flush_buffer(cfg, factory, buffer)
+            buffer.close()
+            return 0 if ok else 1
         return 0
+
+    if args.run:
+        return run_forever(cfg, factory)
+
+    if args.buffer_status:
+        buffer = open_buffer(cfg)
+        print(f"Buffer: {buffer.path}")
+        print(f"Events waiting: {buffer.count()}  {buffer.counts_by_severity()}")
+        buffer.close()
+        return 0
+
+    if args.queue_test_events:
+        n = args.queue_test_events
+        run_id = str(uuid.uuid4())[:8]
+        buffer = open_buffer(cfg)
+        buffer.put([factory.make(EventType.AGENT_HEARTBEAT,
+                                 {"test_run": run_id, "seq": i, "total": n})
+                    for i in range(1, n + 1)])
+        log.info("Queued %d test events (test_run=%s). Buffer now holds %d.",
+                 n, run_id, buffer.count())
+        buffer.close()
+        return 0
+
+    if args.flush:
+        buffer = open_buffer(cfg)
+        ok = flush_buffer(cfg, factory, buffer, timeout=args.flush_timeout)
+        buffer.close()
+        return 0 if ok else 1
 
     parser.print_help()
     return 0

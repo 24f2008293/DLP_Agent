@@ -23,6 +23,7 @@ def main(path: str) -> int:
     seen: set[str] = set()
     duplicates = malformed = mismatched = total = batches = 0
     samples: dict[str, dict] = {}
+    test_runs: dict[str, dict] = {}   # test_run -> {"total": N, "seqs": set()}
 
     try:
         lines = open(path, encoding="utf-8").read().splitlines()
@@ -56,6 +57,10 @@ def main(path: str) -> int:
                     by_type[ev["event_type"]] += 1
                     agents[f'{ev["hostname"]} ({ev["agent_id"]})'] += 1
                     samples.setdefault(ev["event_type"], ev)
+                    d = ev["details"]
+                    if "test_run" in d:
+                        tr = test_runs.setdefault(d["test_run"], {"total": d.get("total"), "seqs": set()})
+                        tr["seqs"].add(d.get("seq"))
 
     print(f"File: {path}")
     print(f"Batches: {batches}   Events: {total}")
@@ -68,12 +73,22 @@ def main(path: str) -> int:
     print(f"\nMalformed: {malformed}   Duplicate event_id: {duplicates}   "
           f"Resource/agent_id mismatch: {mismatched}")
 
+    missing_any = False
+    if test_runs:
+        print("\nTest runs (--queue-test-events):")
+        for run, tr in test_runs.items():
+            total = tr["total"] or 0
+            missing = sorted(set(range(1, total + 1)) - tr["seqs"])
+            missing_any |= bool(missing)
+            status = "complete" if not missing else f"MISSING {len(missing)}: {missing[:20]}"
+            print(f"  {run}: {len(tr['seqs'])}/{total} received, {status}")
+
     for t in ("app_inventory", "process"):
         if t in samples:
             print(f"\nSample {t} event:")
             print(json.dumps(samples[t], indent=2))
 
-    ok = total > 0 and malformed == 0 and duplicates == 0 and mismatched == 0
+    ok = total > 0 and malformed == 0 and duplicates == 0 and mismatched == 0 and not missing_any
     print("\nRESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 

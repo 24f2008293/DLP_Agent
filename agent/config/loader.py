@@ -55,6 +55,8 @@ class ServerSection(BaseModel):
 class BufferSection(BaseModel):
     path: Path = Path("data/buffer.db")
     max_events: int = Field(default=100_000, gt=0)
+    batch_size: int = Field(default=200, gt=0, le=5000)
+    retry_max_seconds: float = Field(default=300, ge=1, le=3600)
 
 
 class IntervalsSection(BaseModel):

@@ -12,11 +12,13 @@ server:
   token_env: DLP_AGENT_TOKEN                 # the token is read from this environment variable
   timeout_seconds: 10
 
-buffer:                           # used from Step 5
+buffer:                           # local SQLite buffer (Step 5)
   path: data/buffer.db
-  max_events: 100000
+  max_events: 100000              # above this, oldest info events are dropped first, critical last
+  batch_size: 200                 # events per send
+  retry_max_seconds: 300          # longest wait between retries while the Collector is down
 
-intervals:                        # used from Step 3
+intervals:                        # how often --run collects
   app_inventory_seconds: 900
   process_scan_seconds: 60
   heartbeat_seconds: 60

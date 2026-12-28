@@ -4,9 +4,9 @@ A Wazuh-like endpoint agent: inventories apps and processes, detects sensitive
 data (credit card, Aadhaar, PAN), and sends every event to an OpenTelemetry
 Collector → Loki → Grafana stack over TLS with a bearer token.
 
-**Status:** Steps 1–4 done (skeleton, config, agent ID, schema, app and process
-collectors, inventory delivered to the Collector over TLS + token). Buffer and
-detector come next.
+**Status:** Steps 1–5 done (skeleton, config, agent ID, schema, app and process
+collectors, delivery over TLS + token, SQLite buffer with retry). The detector
+comes next.
 
 ## Layout
 
@@ -20,7 +20,7 @@ agent/
     process_scan.py    running processes (psutil, cross-platform)
     windows/           app_inventory.py (registry Uninstall keys), registry.py
   detector/            Step 6
-  buffer/              Step 5
+  buffer/              SQLite buffer (store.py) + sender thread with retry (sender.py)
 server/
   certs/generate_certs.py   makes a dev CA + Collector certificate
   otelcol/config.yaml       Collector config (Option A: JSON file output)
@@ -103,6 +103,35 @@ Expected: `RESULT: PASS`, and the wrong-token send rejected with 401.
 
 Last run (Pookie, Windows 11): 397 events (57 apps, 340 processes), 0 malformed,
 0 duplicates; wrong token rejected with 401 Unauthorized.
+
+**10. Reliable delivery (Step 5)**
+
+Close any running Collector, then double-click `scripts\step5_check.bat` and
+paste your token. It queues 1000 numbered test events, tries to send them with
+the Collector down (they stay in the buffer), starts the Collector, sends again,
+and checks that all 1000 arrived exactly once. Expected: `1000/1000 received,
+complete` and `RESULT: PASS`.
+
+To run the agent continuously:
+```powershell
+python -m agent.main --run              # Ctrl+C to stop
+python -m agent.main --buffer-status    # in another window: events waiting
+```
+Stop the Collector while `--run` is going: events pile up in the buffer.
+Start it again: the buffer drains and nothing is lost.
+
+## Reliable delivery: how the buffer works
+
+- Every event is written to SQLite (`data/buffer.db`) **before** sending.
+- A sender thread sends batches of `buffer.batch_size` and deletes rows only
+  after the Collector confirms. A crash or restart keeps unsent events.
+- On failure it retries with exponential backoff and jitter (1s, 2s, 4s ...
+  up to `buffer.retry_max_seconds`, each randomised to 50-100%).
+- Above `buffer.max_events`, the oldest **info** events are dropped first, then
+  warning, and critical only as a last resort. Drops are logged.
+- An event already in the buffer (same `event_id`) is never stored twice. If the
+  Collector received a batch but its reply was lost, the batch is sent again;
+  the `event_id` lets the server side spot that duplicate.
 
 ## Collectors: what they cover
 

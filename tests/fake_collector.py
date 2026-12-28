@@ -18,7 +18,7 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 
 
 class FakeCollector:
-    def __init__(self, cert_file: str, key_file: str, token: str):
+    def __init__(self, cert_file: str, key_file: str, token: str, port: int = 0):
         self.token = token
         self.records = []        # received LogRecord protos
         self.resources = []      # resource attributes per record
@@ -51,7 +51,8 @@ class FakeCollector:
                 self.end_headers()
                 self.wfile.write(out)
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        ThreadingHTTPServer.allow_reuse_address = True
+        self._server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert_file, key_file)
         self._server.socket = ctx.wrap_socket(self._server.socket, server_side=True)
