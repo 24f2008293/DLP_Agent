@@ -2,10 +2,13 @@
 # The running agent reloads it within ~5 seconds of saving. If the file is
 # invalid, the agent logs an error and keeps the previous policy.
 
-# Folders scanned for sensitive data (all subfolders included).
-# Use full paths: the agent may run as SYSTEM, where %USERPROFILE% is different.
+# Folders scanned for sensitive data (all subfolders included). Missing folders
+# are created. %USERPROFILE% = the current user's home (C:\Users\<name>), so this
+# works on any laptop. When the agent runs as SYSTEM (install_autostart.ps1),
+# %USERPROFILE% points to the SYSTEM profile: use full paths there, e.g.
+#   - C:\Users\alice\Documents
 watched_folders:
-  - C:\Users\ponma\Documents\DLP-Watched
+  - "%USERPROFILE%\\Documents\\DLP-Watched"
 
 rules:
   # Rules to run. Tier 3 rules (email_address, phone_india) are off; add them here to enable.

@@ -1,3 +1,5 @@
+# Demo script (5-10 minutes)
+
 All sample data is **fake** (made by `scripts/make_test_data.py`); the numbers
 only pass checksums so the detector treats them as real.
 
@@ -9,7 +11,8 @@ only pass checksums so the detector treats them as real.
    http://localhost:3000/d/dlp-agent-overview
 3. Have two File Explorer windows ready:
    - `data\demo_files` (the fake files)
-   - the watched folder `C:\Users\ponma\Documents\DLP-Watched`
+   - the watched folder `%USERPROFILE%\Documents\DLP-Watched` (type that in the Explorer address bar)
+   - empty it first, so the dashboard starts at 0; set the dashboard to "Last 15 minutes"
 4. Have a USB pen drive at hand.
 
 ## 1. The problem (30 s)

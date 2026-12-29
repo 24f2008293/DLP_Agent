@@ -12,6 +12,39 @@ Demo walkthrough: [docs/DEMO.md](docs/DEMO.md).
 **Quick demo start:** download Loki and Grafana (see "Dashboard" below), then
 double-click `scripts\start_demo.bat`.
 
+## Run it on a new laptop (Windows 10/11, x64)
+
+Everything except the three server programs is in this repo. About 15 minutes:
+
+1. **Python 3.10+** and Git installed. Then in PowerShell:
+   ```powershell
+   git clone https://github.com/24f2008293/DLP_Agent.git
+   cd DLP_Agent
+   py -3 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe -m pytest          # expect all tests passed
+   ```
+2. **OpenTelemetry Collector (contrib) 0.167.0:** from
+   https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0
+   ("Show all assets") download `otelcol-contrib_0.167.0_windows_amd64.tar.gz`, then
+   `tar -xzf` it and put `otelcol-contrib.exe` in `server\otelcol\`.
+3. **Loki:** from https://github.com/grafana/loki/releases download
+   `loki-windows-amd64.exe.zip`, extract the exe into `server\loki\`.
+4. **Grafana:** from https://grafana.com/grafana/download?platform=windows download
+   **Standalone Windows Binaries (64 Bit)** (`..._windows_amd64.tar.gz`, *not* ARM64)
+   and extract it into `server\grafana\` (`tar -xzf <file>` inside that folder).
+5. Double-click **`scripts\start_demo.bat`**, paste any long random token (it is used
+   for both the agent and the Collector). It creates the TLS certificates, the fake
+   demo files (`data\demo_files`) and the watched folder
+   (`%USERPROFILE%\Documents\DLP-Watched`), starts Loki, the Collector, Grafana and the
+   agent, and opens http://localhost:3000/d/dlp-agent-overview.
+6. Copy a file from `data\demo_files` into the watched folder: alerts appear on the
+   dashboard within ~10 s. Full walkthrough: [docs/DEMO.md](docs/DEMO.md).
+
+Not in Git on purpose: the three server programs, certificates and keys, the
+token, `data\` (agent ID, buffer, demo files) and `.venv`. Without Loki/Grafana
+the agent and Collector still work; events go to `server\otelcol\events.json`.
+
 ## Layout
 
 ```
@@ -133,23 +166,23 @@ Start it again: the buffer drains and nothing is lost.
 
 ## Sensitive data detected (Step 6)
 
-| Rule                | What                       | Validation                          | Default severity                  |
-| ----                | ----                       | ----------                          | ----------------                  |
-| credit_card_number  | Card numbers, any spacing  | Luhn                                | critical                          |
-| aadhaar_number      | Aadhaar                    | Verhoeff; plain 12 digits next to an "Aadhaar/UID" label | critical     |
-| pan_number          | PAN                        | 4th char = holder type              | critical                          |
-| gstin               | GST registration number    | state code + mod-36 check character | warning (critical in bulk)        |
-| tan_number          | TAN                        | format                              | warning                           |
-| cin_number          | Company CIN                | format incl. company type           | info                              |
-| udyam_number        | MSME Udyam number          | state code                          | info                              |
-| ifsc_code           | Bank IFSC                  | format                              | info                              |
-| bank_account_number | Bank account number        | only next to "A/c / Account No"     | critical                          |
-| passport_number     | Indian passport            | only next to "Passport"             | critical                          |
-| voter_id            | Voter ID (EPIC)            | format                              | warning                           |
-| saved_password      | in files (GST / logins)    |                                     | critical                          |
-| private_key         | PEM private keys           |                                     | critical                          |
-| financial_document  | GSTR-3B/1/9, Form 26AS, Form 3CD, Balance Sheet, P&L, Trial Balance | | warning                      |
-| email_id,phone_no   | Tier 3, off by default     |                                     | info                              |
+| Rule | What | Validation | Default severity |
+| --- | --- | --- | --- |
+| credit_card_number | Card numbers, any spacing | Luhn | critical |
+| aadhaar_number | Aadhaar | Verhoeff; plain 12 digits only next to an "Aadhaar/UID" label | critical |
+| pan_number | PAN | 4th char = holder type | critical |
+| gstin | GST registration number | state code + mod-36 check character | warning (critical in bulk) |
+| tan_number | TAN | format | warning |
+| cin_number | Company CIN | format incl. company type | info |
+| udyam_number | MSME Udyam number | state code | info |
+| ifsc_code | Bank IFSC | format | info |
+| bank_account_number | Bank account number | only next to "A/c / Account No" | critical |
+| passport_number | Indian passport | only next to "Passport" | critical |
+| voter_id | Voter ID (EPIC) | format | warning |
+| saved_password | `password: ...` in files (GST / IT portal logins) | | critical |
+| private_key | PEM private keys | | critical |
+| financial_document | GSTR-3B/1/9, Form 26AS, Form 3CD, Balance Sheet, P&L, Trial Balance, "Strictly Confidential" | | warning |
+| email_address, phone_india | Tier 3, off by default | | info |
 
 - **Bulk rule:** `policy.yaml -> rules.bulk_thresholds`: e.g. 10+ different GSTINs
   in one file (a client list) makes the alert critical.
