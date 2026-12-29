@@ -1,0 +1,23 @@
+# systemd service for the DLP agent on Linux (start at boot, restart on failure).
+#   sudo cp -r <project> /opt/dlp-agent
+#   sudo python3 -m venv /opt/dlp-agent/venv && sudo /opt/dlp-agent/venv/bin/pip install -r /opt/dlp-agent/requirements.txt
+#   echo "DLP_AGENT_TOKEN=<token>" | sudo tee /etc/dlp-agent.env && sudo chmod 600 /etc/dlp-agent.env
+#   sudo cp /opt/dlp-agent/scripts/linux/dlp-agent.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dlp-agent
+#   journalctl -u dlp-agent -f        # logs
+# Running as root lets it see every user's processes and home folders
+# (use /home/*/Documents style wildcards in policy-linux.yaml).
+[Unit]
+Description=Endpoint monitoring and DLP agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/dlp-agent
+EnvironmentFile=/etc/dlp-agent.env
+ExecStart=/opt/dlp-agent/venv/bin/python -m agent.main --config /opt/dlp-agent/config-linux.yaml --run
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

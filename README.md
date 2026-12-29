@@ -57,6 +57,8 @@ agent/
     file_monitor.py    watched folders + USB drives, debounce, scan, dedup alerts
     extract.py         text from txt/csv/json/... and Word .docx / Excel .xlsx
     app_diff.py        installed / removed / updated apps between full snapshots
+    user_accounts.py   local accounts and logins (Windows and Linux)
+    linux/             app_inventory.py (dpkg / rpm), usb.py (lsblk)
     windows/           app_inventory.py (registry), usb.py (drive polling), registry.py
   detector/            rules.py (13+ data types), checksums.py (Luhn, Verhoeff, GSTIN)
   policy.py            policy.yaml loader with hot reload
@@ -68,6 +70,8 @@ server/
   grafana-config/           Grafana datasource + dashboard JSON (Grafana itself goes in server/grafana/)
   alert_mailer/             emails new DLP alerts from Loki (mailer.yaml for SMTP settings)
 policy.yaml            what to watch and detect (Step 10)
+config-linux.yaml, policy-linux.yaml   the same for Linux / WSL agents
+scripts/linux/         start_agent.sh (Linux / WSL), dlp-agent.service (systemd)
 tests/                 unit tests + a fake Collector for TLS/token tests
 config.yaml            agent config
 ```
@@ -217,9 +221,44 @@ profile is loaded, and whether (and since when) the user is logged in; plus
 To watch every user's files, use wildcards in `policy.yaml`:
 `C:\Users\*\Documents` (new users are picked up within a minute).
 
-A Linux or WSL user on the same laptop runs in its own OS / virtual machine, so it
-needs the agent running inside that Linux (the collectors, detector, buffer and
-sender already run on Linux; Linux app inventory and USB detection are not built yet).
+A Linux or WSL user on the same laptop runs in its own OS / virtual machine, so
+the agent also runs inside that Linux; see "Linux and WSL" below.
+
+## Linux and WSL
+
+The same agent runs on Linux (Ubuntu, Debian, Fedora, RHEL, ...) and inside WSL
+on a Windows laptop, and reports to the same Collector and dashboard:
+
+| | Linux source |
+| --- | --- |
+| Installed apps | `dpkg-query` (Debian/Ubuntu) or `rpm` (Fedora/RHEL), with change reporting |
+| Processes | psutil (all users when run as root) |
+| Users and logins | `/etc/passwd` (UID >= 1000) + logged-in sessions |
+| Files | watched folders in `policy-linux.yaml` (default `~/DLP-Watched`; `/home/*/Documents` for all users) |
+| USB drives | `lsblk`: mounted USB / removable disks with vendor, model, serial |
+
+Run it (data and its Python environment go to `~/.dlp-agent`):
+```bash
+cd /path/to/DLP_Agent            # in WSL: cd /mnt/c/Users/<you>/.../DLP_Agent
+bash scripts/linux/start_agent.sh
+```
+It asks for the token (the same one the Collector uses) and runs with
+`config-linux.yaml` / `policy-linux.yaml`. Needs `python3-venv`
+(`sudo apt install python3-venv`).
+
+**WSL on the same laptop:** turn on mirrored networking so WSL can reach the
+Collector on Windows' localhost: create `%USERPROFILE%\.wslconfig` with
+```
+[wsl2]
+networkingMode=mirrored
+```
+then `wsl --shutdown` and reopen WSL. Inside WSL the agent reports as
+`<hostname>-WSL`, so the Linux user appears as a second host next to the
+Windows one on the dashboard. (USB drives are only visible inside WSL if they
+are attached to it, e.g. with usbipd.)
+
+**Start at boot on a Linux machine:** `scripts/linux/dlp-agent.service` (systemd;
+install steps are in the file).
 
 ## Discovery scan (files already on disk)
 
@@ -295,6 +334,33 @@ not mail old alerts on its first start. If sending fails, it retries next time.
   `host: smtp.gmail.com`, `port: 587`, `username`, `to: [...]`, and before
   `start_all.bat` run `set DLP_SMTP_PASSWORD=<app password>` (never put it in a file).
 - Test: `.venv\Scripts\python.exe server\alert_mailer\alert_mailer.py --test-email`
+
+## Laptop identity: per-laptop tokens and mTLS (optional)
+
+By default every agent uses the same token. Two optional ways to tell laptops apart:
+
+**Per-laptop tokens.** In `server/otelcol/config.yaml`, replace `token:` with a
+`tokens:` list (one entry per laptop). To block one laptop, delete its line and
+restart the Collector; the others keep working.
+
+**mTLS (mutual TLS).** The laptop also proves who it is with its own certificate.
+
+1. Issue a certificate for the laptop (the existing CA is reused, so nothing else changes):
+   ```
+   python server\certs\generate_certs.py --client POOKIE
+   ```
+   This writes `server/certs/clients/POOKIE.crt` and `POOKIE.key`.
+2. Copy both files to that laptop's `server/certs/clients/` folder. The agent picks
+   them up automatically when the file name matches the computer name (or set
+   `server.client_cert` / `server.client_key` in `config.yaml`).
+3. In `server/otelcol/config.yaml`, uncomment `client_ca_file: ../certs/ca.crt` and
+   restart the Collector. From then on, an agent without a valid certificate is
+   refused even if it has the right token.
+
+The token check still runs with mTLS on. Revoking a single certificate needs a
+revocation list, which the Collector does not support, so to block one laptop
+use per-laptop tokens (or issue a new CA with `--new-ca` and re-issue the rest).
+Keep `ca.key` and the `clients/*.key` files private; they are ignored by git.
 
 ## Running as a service and hardening (Step 11)
 

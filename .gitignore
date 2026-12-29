@@ -4,6 +4,7 @@ data/
 # generated certificates and keys: never commit
 server/certs/*.crt
 server/certs/*.key
+server/certs/clients/
 
 # Collector output and binaries
 server/otelcol/events.json

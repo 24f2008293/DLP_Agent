@@ -49,6 +49,23 @@ def setup_logging(level: str, log_file) -> None:
     root.handlers[:] = [file_handler, console]
 
 
+def running_in_wsl() -> bool:
+    try:
+        return "microsoft" in open("/proc/version", encoding="utf-8").read().lower()
+    except OSError:
+        return False
+
+
+def agent_hostname(cfg) -> str:
+    """config agent.hostname if set; inside WSL the Windows host name + "-WSL",
+    so a Linux user on the same laptop shows up as a separate host."""
+    import socket
+    if cfg.agent.hostname:
+        return cfg.agent.hostname
+    name = socket.gethostname()
+    return f"{name}-WSL" if running_in_wsl() else name
+
+
 def is_admin() -> bool | None:
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined]
@@ -56,8 +73,23 @@ def is_admin() -> bool | None:
         return None  # not Windows
 
 
+def client_cert_paths(cfg, hostname: str) -> tuple[str | None, str | None]:
+    """mTLS certificate for this laptop: from config, or clients/<hostname>.crt next to the CA."""
+    if cfg.server.client_cert and cfg.server.client_key:
+        return str(cfg.resolve(cfg.server.client_cert)), str(cfg.resolve(cfg.server.client_key))
+    cdir = cfg.resolve(cfg.server.ca_cert).parent / "clients"
+    for name in (hostname, hostname.upper(), hostname.lower()):
+        crt, key = cdir / f"{name}.crt", cdir / f"{name}.key"
+        if crt.is_file() and key.is_file():
+            return str(crt), str(key)
+    return None, None
+
+
 def make_sender(cfg, factory):
     from agent.exporter import OtlpSender
+    crt, key = client_cert_paths(cfg, factory.hostname)
+    if crt:
+        log.info("mTLS: using client certificate %s", crt)
     return OtlpSender(
         endpoint=cfg.server.endpoint,
         ca_cert=str(cfg.resolve(cfg.server.ca_cert)),
@@ -66,6 +98,8 @@ def make_sender(cfg, factory):
         hostname=factory.hostname,
         os_name=factory.os,
         timeout=cfg.server.timeout_seconds,
+        client_cert=crt,
+        client_key=key,
     )
 
 
@@ -178,6 +212,10 @@ def run_forever(cfg, factory) -> int:
     if factory.os == "windows":
         from agent.collectors.windows.usb import UsbMonitor
         usb = UsbMonitor(factory)
+    elif factory.os == "linux":
+        from agent.collectors.linux.usb import linux_usb_drives
+        from agent.collectors.windows.usb import UsbMonitor
+        usb = UsbMonitor(factory, lister=linux_usb_drives)
 
     intervals = {
         "process_scan": cfg.intervals.process_scan_seconds,
@@ -321,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
 
     setup_logging(cfg.agent.log_level, cfg.resolve(cfg.agent.log_file))
     agent_id = get_or_create_agent_id(cfg.resolve(cfg.agent.id_file))
-    factory = EventFactory(agent_id)
+    factory = EventFactory(agent_id, hostname=agent_hostname(cfg))
     log.info("Agent %s starting (id=%s, host=%s, os=%s, admin=%s)",
              __version__, agent_id, factory.hostname, factory.os, is_admin())
 
@@ -346,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.list_apps:
             if "app_inventory" not in collectors:
-                print("App inventory is only available on Windows for now.")
+                print(f"App inventory is not available on {factory.os}.")
             else:
                 print_apps(collectors["app_inventory"].scan())
         if args.list_processes:

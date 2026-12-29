@@ -1,0 +1,30 @@
+# Endpoint DLP agent configuration for Linux / WSL (used by scripts/linux/start_agent.sh).
+# Relative paths are resolved from the folder that contains this file; ~ is your
+# Linux home. Agent data lives in ~/.dlp-agent (a Linux disk, also inside WSL,
+# because SQLite should not live on /mnt/c).
+
+agent:
+  id_file: ~/.dlp-agent/agent_id          # persistent agent UUID, created on first run
+  log_file: ~/.dlp-agent/agent.log
+  log_level: INFO                 # DEBUG, INFO, WARNING, ERROR, CRITICAL
+
+server:
+  endpoint: https://localhost:4318/v1/logs   # OTLP/HTTP logs endpoint of the Collector
+  ca_cert: server/certs/ca.crt               # CA that signed the Collector's TLS certificate
+  token_env: DLP_AGENT_TOKEN                 # the token is read from this environment variable
+  timeout_seconds: 10
+
+buffer:                           # local SQLite buffer (Step 5)
+  path: ~/.dlp-agent/buffer.db
+  max_events: 100000              # above this, oldest info events are dropped first, critical last
+  batch_size: 200                 # events per send
+  retry_max_seconds: 300          # longest wait between retries while the Collector is down
+
+intervals:                        # how often --run collects
+  app_inventory_seconds: 900
+  process_scan_seconds: 60
+  heartbeat_seconds: 60
+  app_full_snapshot_seconds: 86400  # full app list once a day; only changes in between
+  user_accounts_seconds: 300        # local accounts + who is logged in
+
+policy_file: policy-linux.yaml          # what to watch and detect (Step 10)

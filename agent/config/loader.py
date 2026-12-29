@@ -21,6 +21,7 @@ class ConfigError(Exception):
 
 class AgentSection(BaseModel):
     id_file: Path = Path("data/agent_id")
+    hostname: Optional[str] = None        # override the name shown on the dashboard
     log_file: Path = Path("data/agent.log")
     log_level: str = "INFO"
 
@@ -42,6 +43,10 @@ class ServerSection(BaseModel):
     token_env: str = "DLP_AGENT_TOKEN"
     # Token written directly in the file (not recommended; env var wins)
     token: Optional[str] = None
+    # mTLS (optional): this laptop's certificate + key. If not set, the agent uses
+    # clients/<hostname>.crt/.key next to ca_cert when they exist.
+    client_cert: Optional[Path] = None
+    client_key: Optional[Path] = None
     timeout_seconds: float = Field(default=10, gt=0, le=120)
 
     @field_validator("endpoint")

@@ -1,0 +1,57 @@
+# DLP policy for Linux / WSL agents (same rules as policy.yaml). Change this file to change behaviour; no code change.
+# The running agent reloads it within ~5 seconds of saving. If the file is
+# invalid, the agent logs an error and keeps the previous policy.
+
+# Folders scanned for sensitive data (all subfolders included). ~ = your Linux
+# home; missing folders are created. Wildcards work: /home/*/Documents.
+watched_folders:
+  - ~/DLP-Watched
+  # - /home/*/Documents
+
+rules:
+  # Rules to run. Tier 3 rules (email_address, phone_india) are off; add them here to enable.
+  enabled:
+    - credit_card_number
+    - aadhaar_number
+    - pan_number
+    - gstin
+    - tan_number
+    - cin_number
+    - udyam_number
+    - ifsc_code
+    - bank_account_number
+    - passport_number
+    - voter_id
+    - saved_password
+    - private_key
+    - financial_document
+
+  # Severity per rule (info / warning / critical). Rules not listed use their default:
+  # critical: card, Aadhaar, PAN, bank account, passport, saved password, private key
+  # warning: GSTIN, TAN, voter ID, financial documents   info: CIN, Udyam, IFSC
+  severity:
+    pan_number: critical
+    gstin: warning
+
+  # Bulk rule: this many DIFFERENT values in one file makes the alert critical
+  # (e.g. a client master list, not a single invoice).
+  bulk_thresholds:
+    gstin: 10
+    pan_number: 5
+    tan_number: 10
+    cin_number: 10
+    ifsc_code: 20
+
+file_scanning:
+  extensions: [.txt, .csv, .tsv, .log, .json, .xml, .md, .ini, .yaml, .yml, .sql, .html, .docx, .xlsx, .pdf]
+  max_file_mb: 50               # bigger files are logged but not scanned
+  debounce_seconds: 2           # wait until a file is quiet for this long before scanning
+  alert_dedup_minutes: 60       # same file content + same rule alerts once per window
+  removable_drive_severity: critical   # any hit on a USB drive becomes this severity
+  discovery_scan_on_start: false  # true = also scan files ALREADY in watched folders at start
+  discovery_max_files: 5000       # stop a discovery scan after this many files per folder
+
+usb:
+  enabled: true
+  poll_seconds: 3
+  scan_removable_drives: true   # scan files copied to USB drives

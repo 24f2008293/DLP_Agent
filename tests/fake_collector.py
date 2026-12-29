@@ -18,7 +18,8 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
 
 
 class FakeCollector:
-    def __init__(self, cert_file: str, key_file: str, token: str, port: int = 0):
+    def __init__(self, cert_file: str, key_file: str, token: str, port: int = 0,
+                 client_ca: str | None = None):
         self.token = token
         self.records = []        # received LogRecord protos
         self.resources = []      # resource attributes per record
@@ -55,6 +56,9 @@ class FakeCollector:
         self._server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert_file, key_file)
+        if client_ca:                       # mTLS: require a client certificate signed by this CA
+            ctx.verify_mode = ssl.CERT_REQUIRED
+            ctx.load_verify_locations(client_ca)
         self._server.socket = ctx.wrap_socket(self._server.socket, server_side=True)
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)

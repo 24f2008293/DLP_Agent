@@ -60,11 +60,17 @@ class _PinnedCASession(requests.Session):
 
 class OtlpSender:
     def __init__(self, endpoint: str, ca_cert: str, token: str, agent_id: str,
-                 hostname: str, os_name: str, timeout: float = 10):
+                 hostname: str, os_name: str, timeout: float = 10,
+                 client_cert: str | None = None, client_key: str | None = None):
+        session = _PinnedCASession(ca_cert)
+        if client_cert and client_key:          # mTLS: prove which laptop this is
+            session.cert = (client_cert, client_key)
         self._exporter = OTLPLogExporter(
             endpoint=endpoint,
             certificate_file=ca_cert,
-            session=_PinnedCASession(ca_cert),
+            client_certificate_file=client_cert,
+            client_key_file=client_key,
+            session=session,
             headers={"Authorization": f"Bearer {token}"},
             timeout=timeout,
         )

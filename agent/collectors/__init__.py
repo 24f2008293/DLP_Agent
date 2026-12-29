@@ -25,8 +25,11 @@ def build_collectors(factory: EventFactory) -> dict[str, Collector]:
     if factory.os == "windows":
         from .windows.app_inventory import AppInventoryCollector
         collectors["app_inventory"] = AppInventoryCollector(factory)
+    elif factory.os == "linux":
+        from .linux.app_inventory import LinuxAppInventoryCollector
+        collectors["app_inventory"] = LinuxAppInventoryCollector(factory)
     else:
-        log.warning("app_inventory is not implemented for %s yet (Linux is Tier 3)", factory.os)
+        log.warning("app_inventory is not implemented for %s", factory.os)
     return collectors
 
 
