@@ -331,3 +331,27 @@ def test_corrupt_pdf_is_skipped_not_crashing(tmp_path):
     f.write_bytes(b"%PDF-1.4 this is not really a pdf")
     events = FileMonitor(FAC, Policy()).scan_now(f)
     assert "scan_skipped" in events[0].details and not alerts(events)
+
+
+def test_userprofile_folder_expands_to_every_user_when_running_as_system(tmp_path, monkeypatch):
+    from agent.policy import Policy
+    users = tmp_path / "Users"
+    for name in ("ponma", "linuxuser", "Public", "Default"):
+        (users / name).mkdir(parents=True)
+        (users / name / "NTUSER.DAT").write_text("x")
+    (users / "notaprofile").mkdir()                    # no NTUSER.DAT -> ignored
+    monkeypatch.setenv("PUBLIC", str(users / "Public"))
+    monkeypatch.setenv("USERPROFILE", r"C:\Windows\system32\config\systemprofile")
+    p = Policy(watched_folders=["%USERPROFILE%\\Documents\\DLP-Watched", str(tmp_path / "Shared")])
+    got = [str(f) for f in p.creatable_folders()]
+    assert any("linuxuser" in g for g in got) and any("ponma" in g for g in got)
+    assert not any(x in g for g in got for x in ("Public", "Default", "notaprofile", "systemprofile"))
+    assert str(tmp_path / "Shared") in got                # absolute paths unchanged
+
+
+def test_userprofile_folder_normal_when_running_as_user(tmp_path, monkeypatch):
+    from agent.policy import Policy
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "me"))
+    monkeypatch.setenv("HOME", str(tmp_path / "me"))
+    p = Policy(watched_folders=["~/Documents/DLP-Watched"])
+    assert p.creatable_folders() == [tmp_path / "me" / "Documents" / "DLP-Watched"]

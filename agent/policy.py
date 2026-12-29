@@ -75,12 +75,12 @@ class Policy(BaseModel):
         """Watched folders with %VARS% expanded and * wildcards matched, e.g.
         C:\\Users\\*\\Documents = every user's Documents folder."""
         out: list[Path] = []
-        for f in self.watched_folders:
-            f = os.path.expandvars(os.path.expanduser(f))
-            if any(c in f for c in "*?["):
-                out += [Path(m) for m in sorted(glob.glob(f)) if os.path.isdir(m)]
-            else:
-                out.append(Path(f))
+        for entry in self.watched_folders:
+            for f in expand_folder(entry):
+                if any(c in f for c in "*?["):
+                    out += [Path(m) for m in sorted(glob.glob(f)) if os.path.isdir(m)]
+                else:
+                    out.append(Path(f))
         seen, unique = set(), []
         for p in out:
             k = str(p).lower()
@@ -91,13 +91,44 @@ class Policy(BaseModel):
 
     def creatable_folders(self) -> list[Path]:
         """Plain (non-wildcard) folders, which the agent may create if missing."""
-        return [Path(os.path.expandvars(os.path.expanduser(f))) for f in self.watched_folders
+        return [Path(f) for entry in self.watched_folders for f in expand_folder(entry)
                 if not any(c in f for c in "*?[")]
 
 
 def load_policy(path: Path) -> Policy:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     return Policy(**raw)
+
+
+_NOT_USERS = {"public", "default", "default user", "all users", "defaultapppool"}
+
+
+def running_as_service_account() -> bool:
+    """True under SYSTEM / LocalService etc., whose 'home' is not a real person's profile."""
+    home = (os.environ.get("USERPROFILE") or os.path.expanduser("~")).lower()
+    return "systemprofile" in home or "serviceprofiles" in home
+
+
+def real_user_profiles() -> list[Path]:
+    """Every real user's profile folder (C:\\Users\\<name> that has an NTUSER.DAT)."""
+    base = Path(os.environ.get("PUBLIC", r"C:\Users\Public")).parent
+    try:
+        return sorted(p for p in base.iterdir()
+                      if p.is_dir() and p.name.lower() not in _NOT_USERS and (p / "NTUSER.DAT").exists())
+    except OSError:
+        return []
+
+
+def expand_folder(entry: str) -> list[str]:
+    """%VARS% and ~ expanded. When the agent runs as a service (SYSTEM), a path under the
+    user's home (%USERPROFILE%, ~, %HOMEPATH%) means: that path in EVERY real user's profile."""
+    if running_as_service_account():
+        for prefix in ("%USERPROFILE%", "~", "%HOMEDRIVE%%HOMEPATH%"):
+            if entry[:len(prefix)].upper() == prefix.upper():
+                rest = entry[len(prefix):].lstrip("\\/")
+                return [os.path.expandvars(str(prof / rest) if rest else str(prof))
+                        for prof in real_user_profiles()]
+    return [os.path.expandvars(os.path.expanduser(entry))]
 
 
 class PolicyManager:

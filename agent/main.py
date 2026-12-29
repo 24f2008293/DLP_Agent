@@ -165,8 +165,12 @@ def flush_buffer(cfg, factory, buffer, timeout: float = 60) -> bool:
     return empty
 
 
-def run_forever(cfg, factory) -> int:
-    """Collect on intervals, watch files and USB drives, buffer, send in the background."""
+def run_forever(cfg, factory, stop_event=None) -> int:
+    """Collect on intervals, watch files and USB drives, buffer, send in the background.
+
+    Runs until Ctrl+C, or until stop_event is set (used by the Windows service)."""
+    import threading
+    stop_event = stop_event or threading.Event()
     from agent.buffer import SenderThread
     from agent.collectors import build_collectors
     from agent.collectors.app_diff import AppDiffCollector
@@ -239,7 +243,7 @@ def run_forever(cfg, factory) -> int:
         thread.wake()
 
     try:
-        while True:
+        while not stop_event.is_set():
             now = time.monotonic()
             for name in list(next_due):
                 if now < next_due[name]:
@@ -275,7 +279,8 @@ def run_forever(cfg, factory) -> int:
                 store("file_monitor", files.process_due())
             except Exception:
                 log.exception("file monitor failed")
-            time.sleep(1)
+            stop_event.wait(1)
+        log.info("Stop requested, shutting down...")
     except KeyboardInterrupt:
         log.info("Stopping...")
     finally:
@@ -284,6 +289,17 @@ def run_forever(cfg, factory) -> int:
         sender.shutdown()
         buffer.close()
     return 0
+
+
+def run_service(config_path, stop_event) -> int:
+    """Entry point for the Windows service: same as --run, stops when stop_event is set."""
+    cfg = load_config(config_path)
+    setup_logging(cfg.agent.log_level, cfg.resolve(cfg.agent.log_file))
+    agent_id = get_or_create_agent_id(cfg.resolve(cfg.agent.id_file))
+    factory = EventFactory(agent_id, hostname=agent_hostname(cfg))
+    log.info("Agent %s starting as Windows service (id=%s, host=%s, admin=%s)",
+             __version__, agent_id, factory.hostname, is_admin())
+    return run_forever(cfg, factory, stop_event)
 
 
 def scan_file(cfg, factory, path: str) -> int:

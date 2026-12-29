@@ -51,8 +51,14 @@ start "Grafana" /D "%GFHOME%" cmd /k ""%GFEXE%" %GFMODE% --homepath "%GFHOME%""
 
 :agent
 timeout /t 6 /nobreak >nul
+sc query DLPAgent 2>nul | find "RUNNING" >nul
+if not errorlevel 1 goto agent_service
 echo Starting the DLP agent...
 start "DLP Agent" /D "%ROOT%" cmd /k ""%PY%" -m agent.main --run"
+goto agent_done
+:agent_service
+echo The DLP Agent Windows service is already running; not starting a second agent.
+:agent_done
 
 if defined LOKI (
   echo Starting the alert mailer...

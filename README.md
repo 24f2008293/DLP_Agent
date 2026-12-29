@@ -366,13 +366,31 @@ Keep `ca.key` and the `clients/*.key` files private; they are ignored by git.
 
 In an **Administrator** PowerShell in the project folder:
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1    # start at boot as SYSTEM, restart on failure
+powershell -ExecutionPolicy Bypass -File scripts\install_service.ps1      # Windows service "DLP Agent"
 powershell -ExecutionPolicy Bypass -File scripts\harden_permissions.ps1   # lock config, policy and data\
 .venv\Scripts\python.exe scripts\audit_leaks.py                          # no full sensitive values in logs/buffer/output
 ```
-The agent runs from Task Scheduler as SYSTEM (built into Windows, no extra
-download). The token is stored as a machine environment variable, never in Git.
-Undo: `uninstall_autostart.ps1`, `harden_permissions.ps1 -Undo`.
+`install_service.ps1` installs pywin32, registers the **DLP Agent** service
+(`services.msc`), and starts it. The service:
+
+- starts automatically at boot (delayed start), before anyone logs in;
+- runs as LocalSystem, so it sees every user's processes and registry;
+- restarts 1 minute after any failure (`sc.exe qfailure DLPAgent` shows this);
+- watches the folder in **every** user's profile: as SYSTEM, `%USERPROFILE%\Documents\DLP-Watched`
+  in policy.yaml means that folder for each real user under `C:\Users` (not SYSTEM's own profile);
+- stops cleanly from the Services app or `Stop-Service DLPAgent` (the buffer is kept);
+- reads the token from the service's own environment in the registry (admin and
+  SYSTEM only), not from a machine-wide variable or from Git.
+
+It removes the older Task Scheduler auto-start if present, so only one agent runs.
+Useful commands: `Get-Service DLPAgent`, `Restart-Service DLPAgent`,
+`.venv\Scripts\python.exe -m agent.winservice debug` (run the service code in the
+console). Errors go to `data\agent.log` and Event Viewer → Windows Logs → Application.
+Do not also run the agent from `start_all.bat` while the service is running.
+
+Undo: `uninstall_service.ps1`, `harden_permissions.ps1 -Undo`.
+Simpler alternative without pywin32: `install_autostart.ps1` (Task Scheduler as SYSTEM;
+remove with `uninstall_autostart.ps1`).
 
 ## Reliable delivery: how the buffer works
 
