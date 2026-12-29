@@ -54,12 +54,18 @@ timeout /t 6 /nobreak >nul
 echo Starting the DLP agent...
 start "DLP Agent" /D "%ROOT%" cmd /k ""%PY%" -m agent.main --run"
 
+if defined LOKI (
+  echo Starting the alert mailer...
+  start "DLP Alert Mailer" /D "%ROOT%" cmd /k ""%PY%" server\alert_mailer\alert_mailer.py"
+)
+
 timeout /t 10 /nobreak >nul
 if defined GFEXE start "" http://localhost:3000/d/dlp-agent-overview
 echo.
 echo All started. Dashboard: http://localhost:3000/d/dlp-agent-overview  (login admin / admin to edit)
 echo Sample files (fake data): %ROOT%\data\sample_files
 echo Watched folder: see policy.yaml (watched_folders)
+echo Alert emails: data\outbox\*.eml until SMTP is set in server\alert_mailer\mailer.yaml
 echo Stop everything: scripts\stop_all.bat
 pause
 exit /b 0

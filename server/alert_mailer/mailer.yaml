@@ -1,0 +1,23 @@
+# DLP alert mailer: checks Loki for new DLP alerts and sends one summary email.
+# Run: .venv\Scripts\python.exe server\alert_mailer\alert_mailer.py   (start_all.bat starts it)
+#
+# Without SMTP settings (smtp.host empty) emails are saved as .eml files in
+# data\outbox\ (double-click to open in Outlook / Mail), so it works with no account.
+#
+# Gmail: turn on 2-Step Verification, create an App Password
+# (Google Account > Security > App passwords), then set host smtp.gmail.com,
+# port 587, username = your Gmail address, and put the app password in the
+# DLP_SMTP_PASSWORD environment variable (never in this file).
+
+loki_url: http://localhost:3100
+poll_seconds: 30
+min_severity: critical        # critical, or warning to also mail warnings
+max_alerts_per_email: 50
+
+smtp:
+  host: ""                    # e.g. smtp.gmail.com  (empty = save to data\outbox)
+  port: 587                   # 587 = STARTTLS, 465 = SSL
+  username: ""                # e.g. yourname@gmail.com
+  password_env: DLP_SMTP_PASSWORD
+  from_addr: ""               # defaults to username
+  to: []                      # e.g. [security-team@example.com]

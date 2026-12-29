@@ -66,6 +66,7 @@ server/
   otelcol/config.yaml       Collector config: JSON file + Loki
   loki/loki-config.yaml     Loki config (put loki.exe here)
   grafana-config/           Grafana datasource + dashboard JSON (Grafana itself goes in server/grafana/)
+  alert_mailer/             emails new DLP alerts from Loki (mailer.yaml for SMTP settings)
 policy.yaml            what to watch and detect (Step 10)
 tests/                 unit tests + a fake Collector for TLS/token tests
 config.yaml            agent config
@@ -277,6 +278,23 @@ sensitive data (txt, csv, xlsx, docx, pdf) copied in at once:
 CPU is % of the whole machine. All 300 files were scanned in one pass about 2 s
 after they landed (526 events, 226 DLP alerts; identical Office/PDF copies were
 correctly de-duplicated), and the 300 deletions were logged as file events.
+
+## Email alerts
+
+`server/alert_mailer/alert_mailer.py` (started by `start_all.bat` in its own
+window) checks Loki every 30 s for new DLP alerts at or above `min_severity`
+(default critical) and sends **one summary email per check** (severity, time,
+host, rule, count, file, masked example, USB flag). It never sends the same
+alert twice, even after a restart (`data/alert_mailer_state.json`), and does
+not mail old alerts on its first start. If sending fails, it retries next time.
+
+- **No mail account yet:** emails are saved as `.eml` files in `data\outbox\`
+  (double-click to open in Outlook or Mail).
+- **Gmail:** turn on 2-Step Verification, create an App Password (Google Account
+  -> Security -> App passwords), then in `server/alert_mailer/mailer.yaml` set
+  `host: smtp.gmail.com`, `port: 587`, `username`, `to: [...]`, and before
+  `start_all.bat` run `set DLP_SMTP_PASSWORD=<app password>` (never put it in a file).
+- Test: `.venv\Scripts\python.exe server\alert_mailer\alert_mailer.py --test-email`
 
 ## Running as a service and hardening (Step 11)
 
