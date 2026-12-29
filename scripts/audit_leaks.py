@@ -1,7 +1,7 @@
 """Step 11 leak audit: make sure no FULL sensitive value from the test data ever
 appears in the agent's own logs, buffer, or the Collector's output.
 
-    python scripts/audit_leaks.py [TEST_DATA_FOLDER]     (default data/demo_files)
+    python scripts/audit_leaks.py [TEST_DATA_FOLDER]     (default data/sample_files)
 
 It extracts every raw value the detector would match in the test files, then
 searches agent logs, the SQLite buffer, app snapshot and events.json for them.
@@ -44,7 +44,7 @@ def raw_values(folder: Path) -> set[str]:
 
 
 def main() -> int:
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data" / "demo_files"
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data" / "sample_files"
     if not folder.is_dir():
         print(f"Test data folder not found: {folder}")
         return 2

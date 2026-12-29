@@ -7,10 +7,9 @@ Collector → Loki → Grafana stack over TLS with a bearer token.
 **Status:** Steps 1–12 done: inventory, sensitive-data detection (incl. GST /
 audit data), file and USB monitoring, app change reporting, policy file,
 reliable delivery, auto-start and hardening, Loki + Grafana dashboard.
-Demo walkthrough: [docs/DEMO.md](docs/DEMO.md).
 
-**Quick demo start:** download Loki and Grafana (see "Dashboard" below), then
-double-click `scripts\start_demo.bat`.
+**Quick start:** download Loki and Grafana (see "Dashboard" below), then
+double-click `scripts\start_all.bat`.
 
 ## Run it on a new laptop (Windows 10/11, x64)
 
@@ -33,16 +32,16 @@ Everything except the three server programs is in this repo. About 15 minutes:
 4. **Grafana:** from https://grafana.com/grafana/download?platform=windows download
    **Standalone Windows Binaries (64 Bit)** (`..._windows_amd64.tar.gz`, *not* ARM64)
    and extract it into `server\grafana\` (`tar -xzf <file>` inside that folder).
-5. Double-click **`scripts\start_demo.bat`**, paste any long random token (it is used
+5. Double-click **`scripts\start_all.bat`**, paste any long random token (it is used
    for both the agent and the Collector). It creates the TLS certificates, the fake
-   demo files (`data\demo_files`) and the watched folder
+   sample files (`data\sample_files`) and the watched folder
    (`%USERPROFILE%\Documents\DLP-Watched`), starts Loki, the Collector, Grafana and the
    agent, and opens http://localhost:3000/d/dlp-agent-overview.
-6. Copy a file from `data\demo_files` into the watched folder: alerts appear on the
-   dashboard within ~10 s. Full walkthrough: [docs/DEMO.md](docs/DEMO.md).
+6. Copy a file from `data\sample_files` into the watched folder: alerts appear on the
+   dashboard within ~10 s.
 
 Not in Git on purpose: the three server programs, certificates and keys, the
-token, `data\` (agent ID, buffer, demo files) and `.venv`. Without Loki/Grafana
+token, `data\` (agent ID, buffer, sample files) and `.venv`. Without Loki/Grafana
 the agent and Collector still work; events go to `server\otelcol\events.json`.
 
 ## Layout
@@ -188,7 +187,7 @@ Start it again: the buffer drains and nothing is lost.
   in one file (a client list) makes the alert critical.
 - **Redaction:** only a count and up to 3 masked samples leave the detector
   (`4111-XXXX-XXXX-1111`, `XXXX XXXX 1234`, `27XXXXXXXXXX1ZV`, `password=********`).
-- **Try it:** `.venv\Scripts\python.exe -m agent.main --scan-file data\demo_files\Client_Master_FY2025-26.xlsx`
+- **Try it:** `.venv\Scripts\python.exe -m agent.main --scan-file data\sample_files\Client_Master_FY2025-26.xlsx`
 
 ## File and USB monitoring (Steps 8, 9)
 
@@ -200,7 +199,7 @@ Start it again: the buffer drains and nothing is lost.
 - Removable drives (pen drives, SD cards) are detected by polling drive letters
   every few seconds: `usb` events (inserted / removed, label, volume serial,
   size), and the drive is watched automatically. Any hit on a USB drive becomes
-  `critical` and is tagged `possible_exfiltration` (best-effort, see DEMO.md).
+  `critical` and is tagged `possible_exfiltration` (best-effort: the source process is not known).
 
 ## Users on the machine
 
@@ -245,7 +244,7 @@ Downloads (not in Git):
 - **Loki**: `loki-windows-amd64.exe.zip` from https://github.com/grafana/loki/releases -> extract into `server\loki\`
 - **Grafana**: "Standalone Windows Binaries" zip from https://grafana.com/grafana/download?platform=windows -> extract into `server\grafana\`
 
-`scripts\start_demo.bat` finds both, provisions the Loki datasource and the
+`scripts\start_all.bat` finds both, provisions the Loki datasource and the
 **DLP Agent Overview** dashboard (`server/grafana-config/dashboards/dlp-overview.json`),
 and opens http://localhost:3000/d/dlp-agent-overview. Panels: critical alerts,
 all alerts, USB events, agents online, alerts by rule and severity, latest

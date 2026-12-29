@@ -1,6 +1,6 @@
 @echo off
-REM Start the whole demo: Loki, OTel Collector, Grafana, and the agent (--run).
-REM Each opens in its own window. Close any old ones first (or run stop_demo.bat).
+REM Start everything: Loki, OTel Collector, Grafana, and the agent (--run).
+REM Each opens in its own window. Close any old ones first (or run stop_all.bat).
 setlocal
 cd /d "%~dp0.."
 set "ROOT=%CD%"
@@ -14,7 +14,7 @@ set "DLP_COLLECTOR_TOKEN=%TOKEN%"
 set "DLP_AGENT_TOKEN=%TOKEN%"
 
 if not exist server\certs\server.crt "%PY%" server\certs\generate_certs.py
-if not exist data\demo_files "%PY%" scripts\make_test_data.py data\demo_files
+if not exist data\sample_files "%PY%" scripts\make_test_data.py data\sample_files
 
 REM ---- Loki ----
 set "LOKI="
@@ -58,9 +58,9 @@ timeout /t 10 /nobreak >nul
 if defined GFEXE start "" http://localhost:3000/d/dlp-agent-overview
 echo.
 echo All started. Dashboard: http://localhost:3000/d/dlp-agent-overview  (login admin / admin to edit)
-echo Demo files (fake data): %ROOT%\data\demo_files
+echo Sample files (fake data): %ROOT%\data\sample_files
 echo Watched folder: see policy.yaml (watched_folders)
-echo Stop everything: scripts\stop_demo.bat
+echo Stop everything: scripts\stop_all.bat
 pause
 exit /b 0
 

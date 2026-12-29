@@ -1,4 +1,4 @@
-"""Create FAKE sample files for the demo (all numbers are invented but pass checksums).
+"""Create FAKE sample files for testing (all numbers are invented but pass checksums).
 
     python scripts/make_test_data.py OUTPUT_FOLDER
 
