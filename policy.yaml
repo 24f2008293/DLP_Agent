@@ -4,9 +4,8 @@
 
 # Folders scanned for sensitive data (all subfolders included). Missing folders
 # are created. %USERPROFILE% = the current user's home (C:\Users\<name>), so this
-# works on any laptop. When the agent runs as SYSTEM (install_autostart.ps1),
-# %USERPROFILE% points to the SYSTEM profile: use full paths there, e.g.
-#   - C:\Users\alice\Documents
+# works on any laptop. When the agent runs as SYSTEM (Windows service), a path
+# under %USERPROFILE% means that path in EVERY real user's profile.
 # Wildcards: C:\Users\*\Documents watches EVERY user's Documents (new users are
 # picked up within a minute).
 watched_folders:

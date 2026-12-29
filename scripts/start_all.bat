@@ -8,6 +8,7 @@ set "PY=%ROOT%\.venv\Scripts\python.exe"
 if not exist "%PY%" (echo .venv not found. Run: py -3 -m venv .venv ^&^& .venv\Scripts\python.exe -m pip install -r requirements.txt & pause & exit /b 1)
 "%PY%" -m pip install -q -r requirements.txt
 
+sc query DLPAgent >nul 2>&1 && echo NOTE: the DLP Agent Windows service is installed. Use the SAME token you gave install_service.ps1, or the Collector will refuse the agent (401).
 set /p TOKEN=Paste your token and press Enter: 
 if "%TOKEN%"=="" (echo No token given. & pause & exit /b 1)
 set "DLP_COLLECTOR_TOKEN=%TOKEN%"

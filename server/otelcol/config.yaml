@@ -7,9 +7,13 @@
 # Run from this folder:
 #   $env:DLP_COLLECTOR_TOKEN = "<same token as the agent>"
 #   .\otelcol-contrib.exe --config config.yaml
-# If Loki is not running, the file output still works; the Loki exporter retries.
+# If Loki is not running, the file output still works; events for Loki wait in
+# ./queue (on disk) and are delivered when Loki is back, even after a Collector restart.
 
 extensions:
+  file_storage:                 # persistent queue: events waiting for Loki survive a Loki or Collector restart
+    directory: ./queue
+    create_directory: true
   bearertokenauth:
     scheme: "Bearer"
     token: ${env:DLP_COLLECTOR_TOKEN}
@@ -40,11 +44,17 @@ exporters:
     endpoint: http://localhost:3100/otlp   # Loki's native OTLP endpoint (Loki 3.x)
     tls:
       insecure: true            # Loki runs on the same machine
+    sending_queue:
+      enabled: true
+      storage: file_storage     # queue kept on disk in ./queue, not only in memory
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0       # keep retrying while Loki is down (never drop)
   debug:
     verbosity: basic            # prints a short line per batch to the console
 
 service:
-  extensions: [bearertokenauth]
+  extensions: [file_storage, bearertokenauth]
   pipelines:
     logs:
       receivers: [otlp]

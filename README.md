@@ -1,15 +1,63 @@
 # Endpoint Monitoring and DLP Agent
 
-A Wazuh-like endpoint agent: inventories apps and processes, detects sensitive
-data (credit card, Aadhaar, PAN), and sends every event to an OpenTelemetry
-Collector → Loki → Grafana stack over TLS with a bearer token.
+A Wazuh-like endpoint agent for Windows (and Linux / WSL). It inventories
+installed apps, running processes, user accounts and USB drives; scans files
+for sensitive data (cards, Aadhaar, PAN, GSTIN, bank accounts, passwords and
+more); and sends every event over TLS with a bearer token to an OpenTelemetry
+Collector, which stores it in Loki for the Grafana dashboard and email alerts.
 
-**Status:** Steps 1–12 done: inventory, sensitive-data detection (incl. GST /
-audit data), file and USB monitoring, app change reporting, policy file,
-reliable delivery, auto-start and hardening, Loki + Grafana dashboard.
+**Status:** all 14 build-plan steps are done. 100+ automated tests pass on
+Python 3.12 and 3.13. Checked on Windows 11 (performance numbers below). Not yet
+checked on real hardware: a USB pen drive, and the Linux agent under WSL.
 
-**Quick start:** download Loki and Grafana (see "Dashboard" below), then
+**Quick start:** download the Collector, Loki and Grafana (next section), then
 double-click `scripts\start_all.bat`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Laptop["Each laptop: DLP agent (Python, runs as a Windows service)"]
+    C1[Process scan] --> B
+    C2[App inventory + changes] --> B
+    C3[User accounts + logins] --> B
+    C4[USB drives] --> B
+    F[Watched folders + USB files] --> D[Detector<br/>card, Aadhaar, PAN, GSTIN ...<br/>values redacted] --> B
+    P[policy.yaml<br/>hot reload] -.-> F
+    P -.-> D
+    B[(SQLite buffer<br/>survives outages)] --> S[Sender thread<br/>retry + backoff]
+  end
+  S -- "OTLP/HTTP over TLS<br/>Bearer token (+ optional mTLS)" --> R
+  subgraph Server["Server (one PC)"]
+    R[OpenTelemetry Collector<br/>checks token] --> J[events.json]
+    R --> Q[(disk queue)] --> L[(Loki)]
+    L --> G[Grafana dashboard]
+    L --> M[Alert mailer<br/>Gmail SMTP or .eml]
+  end
+```
+
+How one event flows:
+
+1. A collector or the file scanner produces an event in a fixed envelope
+   (`agent/schema.py`: event ID, agent ID, host, time, type, severity, details).
+   Sensitive values are masked before the event exists (e.g. `XXXX-XXXX-XXXX-1111`).
+2. The event is written to the local SQLite buffer first, so nothing is lost if
+   the network or the Collector is down.
+3. The sender thread sends batches over OTLP/HTTP with TLS (our own CA) and the
+   bearer token. A row is deleted from the buffer only after the Collector confirms.
+4. The Collector rejects a wrong token (401), then writes the event to
+   `events.json` and, through a disk-backed queue, to Loki.
+5. Grafana queries Loki for the dashboard; the alert mailer polls Loki every
+   30 s and emails a summary of new critical alerts.
+
+| Part | Technology | Where |
+|---|---|---|
+| Agent | Python 3.10+, psutil, watchdog, pypdf, SQLite | `agent/` |
+| Transport | OpenTelemetry OTLP/HTTP, TLS, bearer token, optional mTLS | `agent/exporter/`, `server/certs/` |
+| Collector | otelcol-contrib 0.167.0 | `server/otelcol/` |
+| Storage | Grafana Loki 3.x | `server/loki/` |
+| Dashboard | Grafana | `server/grafana-config/` |
+| Alerts | Python mailer (SMTP or `.eml` files) | `server/alert_mailer/` |
 
 ## Run it on a new laptop (Windows 10/11, x64)
 
@@ -48,14 +96,15 @@ the agent and Collector still work; events go to `server\otelcol\events.json`.
 
 ```
 agent/
-  main.py              entry point
+  main.py              entry point (CLI and --run loop)
+  winservice.py        Windows service wrapper (pywin32)
   schema.py            fixed, versioned event envelope (schema 1.0)
   config/              config.yaml loader + persistent agent ID
   exporter/otlp.py     OTLP/HTTP sender (TLS + token), returns True only on confirmed send
   collectors/          OS-abstraction interface + build_collectors() per OS
     process_scan.py    running processes (psutil, cross-platform)
     file_monitor.py    watched folders + USB drives, debounce, scan, dedup alerts
-    extract.py         text from txt/csv/json/... and Word .docx / Excel .xlsx
+    extract.py         text from txt/csv/json/..., Word .docx, Excel .xlsx and PDF
     app_diff.py        installed / removed / updated apps between full snapshots
     user_accounts.py   local accounts and logins (Windows and Linux)
     linux/             app_inventory.py (dpkg / rpm), usb.py (lsblk)
@@ -379,8 +428,10 @@ powershell -ExecutionPolicy Bypass -File scripts\harden_permissions.ps1   # lock
 - watches the folder in **every** user's profile: as SYSTEM, `%USERPROFILE%\Documents\DLP-Watched`
   in policy.yaml means that folder for each real user under `C:\Users` (not SYSTEM's own profile);
 - stops cleanly from the Services app or `Stop-Service DLPAgent` (the buffer is kept);
-- reads the token from the service's own environment in the registry (admin and
-  SYSTEM only), not from a machine-wide variable or from Git.
+- reads the token from the service's own environment in the registry; the install
+  script limits that key to SYSTEM and Administrators. The token is not in Git.
+- **must use the same token as the Collector** (`start_all.bat` asks for it). A different
+  token gives `401 Unauthorized` in `data\agent.log`; events wait in the buffer until fixed.
 
 It removes the older Task Scheduler auto-start if present, so only one agent runs.
 Useful commands: `Get-Service DLPAgent`, `Restart-Service DLPAgent`,
@@ -444,11 +495,94 @@ MemCompression, Secure System) never have an exe path.
 | `event_type`, `severity`, `event_id`, `schema_version` | attributes |
 | agent ID, hostname, OS | resource: `agent.id`, `host.name`, `os.type`, `service.name=dlp-agent` |
 
+## Configuration reference
+
+**`config.yaml`** (how the agent runs; restart the agent after changing it)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `agent.id_file` | `data/agent_id` | persistent agent UUID, created on first run |
+| `agent.log_file`, `agent.log_level` | `data/agent.log`, `INFO` | log file (rotates at 5 MB, 3 kept) |
+| `agent.hostname` | computer name | override the reported host name (WSL adds `-WSL`) |
+| `server.endpoint` | `https://localhost:4318/v1/logs` | Collector address; must be `https://` |
+| `server.ca_cert` | `server/certs/ca.crt` | CA that signed the Collector certificate |
+| `server.token_env` | `DLP_AGENT_TOKEN` | environment variable that holds the token |
+| `server.client_cert`, `client_key` | (auto) | mTLS certificate; default `certs/clients/<host>.crt` |
+| `buffer.max_events` | 100000 | buffer cap; oldest info events dropped first, critical last |
+| `buffer.batch_size`, `retry_max_seconds` | 200, 300 | events per send; longest wait between retries |
+| `intervals.*_seconds` | 60 / 900 / 300 / 86400 | process scan, heartbeat / apps / users / full app snapshot |
+| `policy_file` | `policy.yaml` | the DLP policy below |
+
+**`policy.yaml`** (what to watch and detect; reloaded within 5 s, an invalid file is rejected and the old policy kept)
+
+| Key | Meaning |
+|---|---|
+| `watched_folders` | folders to scan, with `%VARS%` and `*` wildcards (`C:\Users\*\Documents`) |
+| `rules.enabled` | detection rules to run (see "Sensitive data detected") |
+| `rules.severity` | per-rule severity override: info / warning / critical |
+| `rules.bulk_thresholds` | this many different values in one file makes the alert critical |
+| `file_scanning.extensions`, `max_file_mb` | which files are scanned, size limit |
+| `file_scanning.debounce_seconds`, `alert_dedup_minutes` | wait for a file to settle; alert once per file+rule per window |
+| `file_scanning.removable_drive_severity` | severity for hits on USB drives |
+| `file_scanning.discovery_scan_on_start`, `discovery_max_files` | also scan files already on disk at start |
+| `usb.enabled`, `poll_seconds`, `scan_removable_drives` | USB detection and scanning |
+
+Server side: `server/otelcol/config.yaml` (token, TLS, mTLS, outputs, disk queue),
+`server/loki/loki-config.yaml`, `server/alert_mailer/mailer.yaml` (SMTP, minimum severity).
+
+## Limitations
+
+- **USB copies are best-effort.** The agent sees that a file appeared on a USB
+  drive and scans it, but not which file it was copied from or which program
+  copied it; that needs kernel-level tooling (ETW or a minifilter driver). It
+  alerts and does not block the copy.
+- **Detect, not block.** The agent reports; it does not stop files being copied,
+  emailed or uploaded. Browser uploads, email attachments, cloud sync folders and
+  the clipboard are not watched unless their folder is in `watched_folders`.
+- **Text-based detection.** Scanned PDFs and images (no text layer), password-
+  protected Office/PDF files and formats other than those listed are not read.
+  Very large files above `max_file_mb` are skipped.
+- **Pattern rules can miss or misfire.** Checksums (Luhn, Verhoeff, GSTIN) and
+  label requirements keep false alarms low, but a number without its label (for
+  example a bank account number alone) is not reported, and unusual formats can be missed.
+- **Admin rights.** As a normal user the agent cannot see the user of system
+  processes or other users' apps; run it as the Windows service (SYSTEM) for full coverage.
+- **One shared token by default.** Use per-laptop tokens or mTLS (see "Laptop identity").
+  A single certificate cannot be revoked (the Collector has no revocation list).
+- **Single server.** Collector, Loki and Grafana run on one PC with no high
+  availability. Loki keeps data on local disk.
+- **Tested so far:** Windows 11 end to end. USB with a real pen drive and the
+  Linux agent under WSL are built and unit-tested but not yet checked on real hardware.
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| `Sent 0 event(s) ... still in buffer` | Collector not running or wrong address. Events are kept; start the Collector. |
+| `401 Unauthorized` in the agent log | Agent token differs from `DLP_COLLECTOR_TOKEN`. Use the same token on both. |
+| `certificate verify failed` | `ca.crt` on the laptop is not the CA that signed `server.crt`, or the Collector's name/IP is not in the certificate (`generate_certs.py --host <name>`). |
+| Dashboard empty | Loki not running, or the time range is too short; check `server\otelcol\events.json` has events. |
+| Grafana page does not load | First start loads plugins for up to 2 minutes; refresh. Use the amd64 build, not ARM64. |
+| Files in the watched folder give no alert | Extension not in the policy, file larger than `max_file_mb`, or the same file already alerted within `alert_dedup_minutes`. Try `python -m agent.main --scan-file <file>`. |
+| Two agents running / duplicate events | Run `scripts\stop_all.bat`; don't use `start_all.bat` and the service together. |
+| Service will not start | See `data\agent.log` and Event Viewer → Windows Logs → Application; run `python -m agent.main --send-test-event` to check config and token. |
+
+## Failure tests
+
+| Test | How | Result |
+|---|---|---|
+| Collector down | `scripts\step5_check.bat` | 1000/1000 events delivered exactly once after restart |
+| Wrong token | `scripts\step4_check.bat` | rejected with 401, nothing stored |
+| Untrusted certificate / no mTLS cert | automated tests | connection refused |
+| Agent stopped mid-run | Stop the service, start again | buffer kept, sent on restart |
+| Loki down | stop Loki, copy a sample file, wait, start Loki | the alert reaches the dashboard after Loki is back (waits in `server\otelcol\queue`) |
+| No sensitive values leak | `scripts\audit_leaks.py` | PASS: only masked values in logs, buffer and output |
+
 ## Notes
 
 - `config.yaml` requires an `https://` endpoint; plain HTTP is refused.
 - The agent always verifies the Collector with the CA in `server.ca_cert`, even
   when `REQUESTS_CA_BUNDLE` is set (common on office PCs behind a proxy).
-- `data/` (agent ID, logs, later the buffer) and generated certs/keys are git-ignored.
-- `agent_heartbeat` is an extra event type beyond the plan's list; it will drive
-  the "agent offline" alert in Grafana.
+- `data/` (agent ID, logs, buffer) and generated certificates and keys are git-ignored.
+- `agent_heartbeat` is an extra event type beyond the plan's list; the dashboard
+  uses it for "agents online" and the installed-app count.

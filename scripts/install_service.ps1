@@ -43,6 +43,18 @@ if ($LASTEXITCODE -ne 0) { Write-Host "Service install failed." -ForegroundColor
 # Token only for this service (not a machine-wide variable); registry key is admin/SYSTEM only.
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 New-ItemProperty -Path $key -Name Environment -PropertyType MultiString -Value @("DLP_AGENT_TOKEN=$token") -Force | Out-Null
+# Service keys are readable by all users by default: limit this one to SYSTEM and Administrators.
+$acl = Get-Acl $key
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($r in @($acl.Access)) { [void]$acl.RemoveAccessRule($r) }
+foreach ($sid in "S-1-5-18", "S-1-5-32-544") {     # SYSTEM, Administrators
+    $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+        $id, "FullControl", "ContainerInherit", "None", "Allow")))
+}
+Set-Acl -Path $key -AclObject $acl
+Write-Host "Token stored for the service (readable only by SYSTEM and Administrators)."
+Write-Host "Use this SAME token for the Collector in start_all.bat." -ForegroundColor Yellow
 # Restart after 1 minute on every failure (also on error exits), reset the count daily.
 sc.exe failure $name reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 sc.exe failureflag $name 1 | Out-Null
