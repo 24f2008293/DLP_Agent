@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -505,7 +505,7 @@
     {
       "id": 10,
       "type": "bargauge",
-      "title": "Installed apps per host (latest full snapshot)",
+      "title": "Installed apps per host",
       "datasource": {
         "type": "loki",
         "uid": "loki-dlp"
@@ -517,7 +517,7 @@
             "type": "loki",
             "uid": "loki-dlp"
           },
-          "expr": "max by (hostname) (sum by (hostname, snapshot) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", action=\"details.action\", snapshot=\"details.snapshot_id\" | event_type=\"app_inventory\" | action=\"snapshot\" [$__range])))",
+          "expr": "max by (hostname) (max_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", apps=\"details.installed_apps\" | event_type=\"agent_heartbeat\" | apps!=\"\" | unwrap apps [10m]))",
           "queryType": "instant",
           "legendFormat": "{{hostname}}"
         }
@@ -541,11 +541,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "displayName": "${__series.name}"
+          "unit": "short"
         },
         "overrides": []
-      }
+      },
+      "description": "From the agent heartbeat (every 60 s): number of installed apps on each host."
     },
     {
       "id": 11,

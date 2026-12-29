@@ -133,23 +133,23 @@ Start it again: the buffer drains and nothing is lost.
 
 ## Sensitive data detected (Step 6)
 
-| Rule | What | Validation | Default severity |
-| --- | --- | --- | --- |
-| credit_card_number | Card numbers, any spacing | Luhn | critical |
-| aadhaar_number | Aadhaar | Verhoeff; plain 12 digits only next to an "Aadhaar/UID" label | critical |
-| pan_number | PAN | 4th char = holder type | critical |
-| gstin | GST registration number | state code + mod-36 check character | warning (critical in bulk) |
-| tan_number | TAN | format | warning |
-| cin_number | Company CIN | format incl. company type | info |
-| udyam_number | MSME Udyam number | state code | info |
-| ifsc_code | Bank IFSC | format | info |
-| bank_account_number | Bank account number | only next to "A/c / Account No" | critical |
-| passport_number | Indian passport | only next to "Passport" | critical |
-| voter_id | Voter ID (EPIC) | format | warning |
-| saved_password | `password: ...` in files (GST / IT portal logins) | | critical |
-| private_key | PEM private keys | | critical |
-| financial_document | GSTR-3B/1/9, Form 26AS, Form 3CD, Balance Sheet, P&L, Trial Balance, "Strictly Confidential" | | warning |
-| email_address, phone_india | Tier 3, off by default | | info |
+| Rule                | What                       | Validation                          | Default severity                  |
+| ----                | ----                       | ----------                          | ----------------                  |
+| credit_card_number  | Card numbers, any spacing  | Luhn                                | critical                          |
+| aadhaar_number      | Aadhaar                    | Verhoeff; plain 12 digits next to an "Aadhaar/UID" label | critical     |
+| pan_number          | PAN                        | 4th char = holder type              | critical                          |
+| gstin               | GST registration number    | state code + mod-36 check character | warning (critical in bulk)        |
+| tan_number          | TAN                        | format                              | warning                           |
+| cin_number          | Company CIN                | format incl. company type           | info                              |
+| udyam_number        | MSME Udyam number          | state code                          | info                              |
+| ifsc_code           | Bank IFSC                  | format                              | info                              |
+| bank_account_number | Bank account number        | only next to "A/c / Account No"     | critical                          |
+| passport_number     | Indian passport            | only next to "Passport"             | critical                          |
+| voter_id            | Voter ID (EPIC)            | format                              | warning                           |
+| saved_password      | in files (GST / logins)    |                                     | critical                          |
+| private_key         | PEM private keys           |                                     | critical                          |
+| financial_document  | GSTR-3B/1/9, Form 26AS, Form 3CD, Balance Sheet, P&L, Trial Balance | | warning                      |
+| email_id,phone_no   | Tier 3, off by default     |                                     | info                              |
 
 - **Bulk rule:** `policy.yaml -> rules.bulk_thresholds`: e.g. 10+ different GSTINs
   in one file (a client list) makes the alert critical.

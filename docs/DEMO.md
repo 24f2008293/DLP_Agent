@@ -1,5 +1,3 @@
-# Demo script (5-10 minutes)
-
 All sample data is **fake** (made by `scripts/make_test_data.py`); the numbers
 only pass checksums so the detector treats them as real.
 

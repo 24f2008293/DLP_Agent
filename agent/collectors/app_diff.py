@@ -21,7 +21,15 @@ log = logging.getLogger(__name__)
 
 
 def app_key(a: dict) -> str:
-    return "|".join(str(a.get(k) or "") for k in ("name", "scope", "user", "registry_key")).lower()
+    """Identity of an installed app across scans.
+
+    The registry key stays the same when an app updates, while the display
+    name often changes (e.g. "Ollama version 0.40.26"), so the key is used,
+    not the name. The name is only a fallback for entries without a key.
+    """
+    ident = a.get("registry_key") or a.get("name") or ""
+    return "|".join(str(x or "") for x in (a.get("scope"), a.get("user"),
+                                            a.get("registry_view"), ident)).lower()
 
 
 def diff_apps(old: dict[str, dict], new: dict[str, dict]) -> list[tuple[str, dict]]:
@@ -30,8 +38,10 @@ def diff_apps(old: dict[str, dict], new: dict[str, dict]) -> list[tuple[str, dic
     for k, a in new.items():
         if k not in old:
             changes.append(("installed", a))
-        elif (a.get("version") or "") != (old[k].get("version") or ""):
-            changes.append(("updated", {**a, "previous_version": old[k].get("version")}))
+        elif ((a.get("version") or "") != (old[k].get("version") or "")
+              or a.get("name") != old[k].get("name")):
+            changes.append(("updated", {**a, "previous_version": old[k].get("version"),
+                                        "previous_name": old[k].get("name")}))
     for k, a in old.items():
         if k not in new:
             changes.append(("removed", a))
@@ -47,11 +57,13 @@ class AppDiffCollector:
         self.inventory = inventory          # anything with .scan() -> list[dict]
         self.state_file = Path(state_file)
         self.full_every = full_snapshot_seconds
+        self.app_count: int | None = len(self._load()[0]) or None   # shown in heartbeats
 
     def _load(self) -> tuple[dict[str, dict], float]:
         try:
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
-            return data["apps"], float(data["last_full"])
+            # re-key on load, so a change in app_key() never looks like "everything changed"
+            return {app_key(a): a for a in data["apps"].values()}, float(data["last_full"])
         except (FileNotFoundError, KeyError, ValueError):
             return {}, 0.0
 
@@ -63,6 +75,7 @@ class AppDiffCollector:
 
     def collect(self) -> list[Event]:
         current = {app_key(a): a for a in self.inventory.scan()}
+        self.app_count = len(current)
         old, last_full = self._load()
         now = time.time()
         if not old or now - last_full >= self.full_every:

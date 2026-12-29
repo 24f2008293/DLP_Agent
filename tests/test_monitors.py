@@ -179,6 +179,18 @@ def test_app_diff_collector(tmp_path):
     assert [(e.details["action"], e.details["name"]) for e in c.collect()] == [("removed", "Zoom")]
 
 
+def test_app_renamed_on_update_is_one_update(tmp_path):
+    a = {"name": "Ollama version 0.40.25", "version": "0.40.25", "scope": "machine",
+         "user": None, "registry_view": "64-bit", "registry_key": "Ollama_is1"}
+    inv = FakeInventory([a])
+    c = AppDiffCollector(FAC, inv, tmp_path / "snap.json", full_snapshot_seconds=3600)
+    c.collect()
+    inv.apps = [{**a, "name": "Ollama version 0.40.26", "version": "0.40.26"}]
+    ev = c.collect()
+    assert [(e.details["action"], e.details["previous_version"]) for e in ev] == [("updated", "0.40.25")]
+    assert c.app_count == 1
+
+
 # ---- policy ----------------------------------------------------------------------
 
 def test_repo_policy_is_valid():

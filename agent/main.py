@@ -208,6 +208,7 @@ def run_forever(cfg, factory) -> int:
                             "agent_version": __version__,
                             "buffered_events": buffer.count(),
                             "watched_folders": files.watched(),
+                            "installed_apps": getattr(collectors.get("app_inventory"), "app_count", None),
                         })])
                     elif name == "policy":
                         if pm.reload_if_changed():
