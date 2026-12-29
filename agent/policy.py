@@ -45,7 +45,7 @@ class RulesPolicy(BaseModel):
 
 class FileScanPolicy(BaseModel):
     extensions: list[str] = [".txt", ".csv", ".tsv", ".log", ".json", ".xml", ".md", ".ini",
-                             ".yaml", ".yml", ".sql", ".html", ".docx", ".xlsx"]
+                             ".yaml", ".yml", ".sql", ".html", ".docx", ".xlsx", ".pdf"]
     max_file_mb: float = Field(default=20, gt=0, le=500)
     debounce_seconds: float = Field(default=2, ge=0, le=60)
     alert_dedup_minutes: float = Field(default=60, ge=0)

@@ -50,7 +50,7 @@ rules:
     ifsc_code: 20
 
 file_scanning:
-  extensions: [.txt, .csv, .tsv, .log, .json, .xml, .md, .ini, .yaml, .yml, .sql, .html, .docx, .xlsx]
+  extensions: [.txt, .csv, .tsv, .log, .json, .xml, .md, .ini, .yaml, .yml, .sql, .html, .docx, .xlsx, .pdf]
   max_file_mb: 50               # bigger files are logged but not scanned
   debounce_seconds: 2           # wait until a file is quiet for this long before scanning
   alert_dedup_minutes: 60       # same file content + same rule alerts once per window

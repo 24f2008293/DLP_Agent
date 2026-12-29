@@ -1,4 +1,4 @@
-"""Turn a file into text for the detector: plain text, Word (.docx), Excel (.xlsx).
+"""Turn a file into text for the detector: plain text, Word (.docx), Excel (.xlsx), PDF.
 
 Office files are zip archives of XML, so they are read with the standard
 library only (no Office install needed). Excel cells in a row are joined with
@@ -73,6 +73,27 @@ def _xlsx_text(z: zipfile.ZipFile) -> str:
     return "\n".join(lines)
 
 
+def _pdf_text(path: Path, max_pages: int = 200) -> str:
+    try:
+        from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
+    except ImportError as e:
+        raise UnsupportedFile("PDF support needs the pypdf package") from e
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            try:
+                if not reader.decrypt(""):           # owner-password-only PDFs open with ""
+                    raise UnsupportedFile("encrypted PDF")
+            except Exception as e:
+                raise UnsupportedFile("encrypted PDF") from e
+        return "\n".join((page.extract_text() or "") for page in reader.pages[:max_pages])
+    except UnsupportedFile:
+        raise
+    except (PdfReadError, ValueError, KeyError, TypeError) as e:
+        raise UnsupportedFile(f"not a readable PDF: {e}") from e
+
+
 def extract_text(path: Path, max_bytes: int) -> str:
     """Return the file's text. Raises UnsupportedFile if it can't be read as text."""
     path = Path(path)
@@ -80,6 +101,8 @@ def extract_text(path: Path, max_bytes: int) -> str:
     if size > max_bytes:
         raise UnsupportedFile(f"larger than limit ({size} > {max_bytes} bytes)")
     ext = path.suffix.lower()
+    if ext == ".pdf":
+        return _pdf_text(path)             # scanned (image-only) PDFs give no text: OCR is out of scope
     if ext in (".docx", ".xlsx"):
         try:
             with zipfile.ZipFile(path) as z:

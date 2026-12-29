@@ -194,11 +194,14 @@ Start it again: the buffer drains and nothing is lost.
 - Folders in `policy.yaml -> watched_folders` (and all subfolders) are watched.
 - A changed file is scanned once it has been quiet for `debounce_seconds`;
   locked files are retried; files above `max_file_mb` are logged, not scanned.
-- Scanned types: text-like files plus Word `.docx` and Excel `.xlsx`.
+- Scanned types: text-like files, Word `.docx`, Excel `.xlsx` and PDF (text PDFs;
+  scanned image-only PDFs need OCR, not included).
 - Same file content + same rule alerts once per `alert_dedup_minutes`.
-- Removable drives (pen drives, SD cards) are detected by polling drive letters
-  every few seconds: `usb` events (inserted / removed, label, volume serial,
-  size), and the drive is watched automatically. Any hit on a USB drive becomes
+- USB drives are detected by polling drive letters every few seconds. When a
+  drive letter appears, WMI adds the vendor, model, hardware serial number and
+  PNP device ID, and also catches external USB hard disks (which Windows reports
+  as fixed disks). Each produces a `usb` event (inserted / removed) and the drive
+  is watched automatically. Any hit on a USB drive becomes
   `critical` and is tagged `possible_exfiltration` (best-effort: the source process is not known).
 
 ## Users on the machine
@@ -254,6 +257,26 @@ event timeline. The "Critical DLP alerts" tile turns red when there is any.
 Loki labels stay low-cardinality (`service_name`); everything else is read from
 the JSON body with `| json`, e.g.
 `{service_name="dlp-agent"} | json event_type="event_type", rule="details.rule" | event_type="dlp_alert"`.
+
+## Performance (Step 13)
+
+Start the agent (`scripts\start_all.bat`), then double-click
+`scripts\measure_performance.bat`. It measures the agent's CPU and RAM at idle,
+while 300 files with sensitive data are copied into the watched folder, and
+after cleanup, and saves a table to `data\checks\performance.md`.
+
+Measured on a Windows 11 laptop (16 logical CPUs, 15 GB RAM), 300 files with fake
+sensitive data (txt, csv, xlsx, docx, pdf) copied in at once:
+
+| Phase | CPU avg | CPU max | RAM avg | RAM max | Threads |
+| --- | --- | --- | --- | --- | --- |
+| Idle (30 s) | 0.1% | 1.7% | 52 MB | 60 MB | 7 |
+| Scanning 300 files (60 s) | 0.1% | 2.6% | 49 MB | 53 MB | 7 |
+| Cleanup (15 s) | 0.1% | 0.8% | 47 MB | 47 MB | 7 |
+
+CPU is % of the whole machine. All 300 files were scanned in one pass about 2 s
+after they landed (526 events, 226 DLP alerts; identical Office/PDF copies were
+correctly de-duplicated), and the 300 deletions were logged as file events.
 
 ## Running as a service and hardening (Step 11)
 

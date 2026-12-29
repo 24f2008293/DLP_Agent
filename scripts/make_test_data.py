@@ -9,6 +9,7 @@ Files made (typical of a GST / audit firm laptop):
     Card_Payments_Dec.csv           customer card payments                            -> critical
     GSTR-3B_Summary_Nov.txt         GSTR-3B working with GSTINs                       -> warning
     Invoice_Register_Clean.csv      only invoice numbers and amounts                  -> NO alert
+    Form_26AS_Summary.pdf           PDF with PAN, TAN and a bank account              -> critical
 """
 
 from __future__ import annotations
@@ -101,6 +102,29 @@ def write_docx(path: Path, paragraphs: list[str]) -> None:
                    + body + "</w:body></w:document>")
 
 
+def write_pdf(path: Path, lines: list[str]) -> None:
+    """Minimal one-page text PDF (standard Helvetica font), no extra packages."""
+    def esc(t):
+        return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    text = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({esc(l)}) Tj T*" for l in lines) + " ET"
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Length {len(text)} >>\nstream\n{text}\nendstream",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(out)
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     states = [("33", "TN"), ("29", "KA"), ("27", "MH"), ("07", "DL"), ("36", "TG")]
@@ -139,6 +163,13 @@ def main(out: Path) -> None:
         f.write("invoice_no,amount,date\n")
         for i in range(200):
             f.write(f"INV{rng.randrange(10**11, 10**12)},{rng.randrange(100, 999999)},2026-11-{rng.randrange(1, 29):02d}\n")
+
+    write_pdf(out / "Form_26AS_Summary.pdf", [
+        "Form 26AS - Annual Tax Statement (FY 2025-26)",
+        f"PAN of deductee: {pan('P')}",
+        f"TAN of deductor: {tan()}   Deductor: Client 3 Pvt Ltd",
+        f"Refund credited to A/c No: {rng.randrange(10**11, 10**12)}  IFSC SBIN0001234",
+    ])
 
     print(f"Fake test files written to {out}")
     for p in sorted(out.iterdir()):

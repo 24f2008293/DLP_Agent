@@ -283,3 +283,51 @@ def test_background_discovery_results_come_out_of_process_due(testdata):
         time.sleep(0.1)
         got += fm.process_due()
     assert "gstin" in alerts(got)
+
+
+def test_parse_wmi_usb_output():
+    from agent.collectors.windows.usb import parse_wmi_usb
+    one = ('{"drive":"E:","model":"SanDisk Ultra USB Device","serial":"4C530001230512108432",'
+           '"pnp_device_id":"USBSTOR\\\\DISK&VEN_SANDISK&PROD_ULTRA&REV_1.00\\\\4C53&0","media_type":"Removable Media","disk_size":31000000000}')
+    got = parse_wmi_usb(one)
+    assert got["E:\\"]["vendor"] == "SANDISK" and got["E:\\"]["hardware_serial"] == "4C530001230512108432"
+    assert got["E:\\"]["model"] == "SanDisk Ultra USB Device"
+    two = "[" + one + ',{"drive":"F:","model":"WD Elements 2620 USB Device","serial":"WX12","pnp_device_id":"USBSTOR\\\\DISK&VEN_WD&PROD_ELEMENTS\\\\1","media_type":"External hard disk media"}]'
+    assert set(parse_wmi_usb(two)) == {"E:\\", "F:\\"}
+    assert parse_wmi_usb("") == {} and parse_wmi_usb("[]") == {}
+
+
+def test_usb_wmi_details_and_external_hdd():
+    drives, wmi_calls = {}, []
+    wmi_data = {}
+    mask = [0]
+    def wmi():
+        wmi_calls.append(1)
+        return {k: dict(v) for k, v in wmi_data.items()}
+    usb = UsbMonitor(FAC, lister=lambda: {k: dict(v) for k, v in drives.items()}, wmi=wmi, mask=lambda: mask[0])
+    usb.poll()
+    # pen drive (removable) + external HDD (fixed, only WMI knows it is USB)
+    drives["E:\\"] = {"drive": "E:\\", "label": "PEN"}
+    wmi_data.update({"E:\\": {"vendor": "SANDISK", "hardware_serial": "S1"},
+                     "F:\\": {"vendor": "WD", "model": "WD Elements", "hardware_serial": "W1"}})
+    mask[0] = 0b110000
+    events, added, _ = usb.poll()
+    assert sorted(added) == ["E:\\", "F:\\"]
+    by = {e.details["drive"]: e.details for e in events}
+    assert by["E:\\"]["vendor"] == "SANDISK" and by["F:\\"]["model"] == "WD Elements"
+    n = len(wmi_calls)
+    usb.poll(); usb.poll()
+    assert len(wmi_calls) == n                      # no drive change -> no WMI call
+
+
+def test_pdf_scanning(testdata):
+    fm = FileMonitor(FAC, Policy())
+    got = alerts(fm.scan_now(testdata / "Form_26AS_Summary.pdf"))
+    assert {"pan_number", "tan_number", "bank_account_number"} <= got.keys()
+
+
+def test_corrupt_pdf_is_skipped_not_crashing(tmp_path):
+    f = tmp_path / "broken.pdf"
+    f.write_bytes(b"%PDF-1.4 this is not really a pdf")
+    events = FileMonitor(FAC, Policy()).scan_now(f)
+    assert "scan_skipped" in events[0].details and not alerts(events)
