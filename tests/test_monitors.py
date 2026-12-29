@@ -218,3 +218,68 @@ def test_policy_changes_detection_without_code_change(tmp_path):
     f.write_text("PAN ABCPE1234F")
     assert alerts(FileMonitor(FAC, Policy()).scan_now(f))
     assert not alerts(FileMonitor(FAC, Policy(rules={"enabled": ["gstin"]})).scan_now(f))
+
+
+# ---- users, wildcard folders, discovery scan ---------------------------------------
+
+def test_windows_accounts_from_profile_list():
+    from collections import namedtuple
+    from agent.collectors.user_accounts import PROFILE_LIST, UserAccountsCollector, windows_accounts
+    from tests.test_collectors import FakeRegistry
+    a, b = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002"
+    reg = FakeRegistry({
+        ("HKLM", "64"): {PROFILE_LIST + "\\" + a: {"ProfileImagePath": r"C:\Users\ponma"},
+                         PROFILE_LIST + "\\" + b: {"ProfileImagePath": r"C:\Users\alice"},
+                         PROFILE_LIST + "\\S-1-5-18": {"ProfileImagePath": r"C:\Windows\system32\config\systemprofile"}},
+        ("HKU", "64"): {a + "\\x": {}},
+    })
+    S = namedtuple("S", "name terminal host started pid")
+    sessions = [S("POOKIE\\ponma", None, None, 1_798_000_000.0, 1)]
+    c = UserAccountsCollector(FAC, account_lister=lambda: windows_accounts(reg),
+                              session_lister=lambda: list(sessions))
+    users = {u["username"]: u for u in c.scan()}
+    assert set(users) == {"alice", "ponma"}                    # SYSTEM profile skipped
+    assert users["ponma"]["logged_in"] and users["ponma"]["profile_loaded"]
+    assert not users["alice"]["logged_in"]
+    first = c.collect()
+    assert {e.details["action"] for e in first} == {"snapshot"}
+    sessions.append(S("alice", None, None, 1_798_000_100.0, 2))
+    acts = [(e.details["action"], e.details["username"]) for e in c.collect() if e.details["action"] != "snapshot"]
+    assert acts == [("login", "alice")]
+    sessions.pop(0)
+    acts = [(e.details["action"], e.details["username"]) for e in c.collect() if e.details["action"] != "snapshot"]
+    assert acts == [("logout", "ponma")]
+
+
+def test_wildcard_watched_folders(tmp_path):
+    for u in ("alice", "bob"):
+        (tmp_path / u / "Documents").mkdir(parents=True)
+    (tmp_path / "carol").mkdir()                                   # no Documents folder
+    pol = Policy(watched_folders=[str(tmp_path / "*" / "Documents"), str(tmp_path / "plain")])
+    names = [p.parent.name if p.name == "Documents" else p.name for p in pol.folders()]
+    assert names == ["alice", "bob", "plain"]
+    assert pol.creatable_folders() == [tmp_path / "plain"]        # only non-wildcard paths are created
+
+
+def test_discovery_scan_finds_existing_files(testdata):
+    fm = FileMonitor(FAC, Policy())
+    results = list(fm.discover(testdata))
+    hits = {ev[0].details["file_path"].split("/")[-1].split("\\")[-1]
+            for ev in results if any(e.event_type == EventType.DLP_ALERT for e in ev)}
+    assert "Client_Master_FY2025-26.xlsx" in hits and "Invoice_Register_Clean.csv" not in hits
+    assert all(ev[0].details["action"] == "discovery_scan" for ev in results)
+
+
+def test_discovery_respects_max_files(testdata):
+    fm = FileMonitor(FAC, Policy(file_scanning={"discovery_max_files": 2}))
+    assert len(list(fm.discover(testdata))) == 2
+
+
+def test_background_discovery_results_come_out_of_process_due(testdata):
+    fm = FileMonitor(FAC, Policy())
+    fm.start_discovery([testdata])
+    got, deadline = [], time.time() + 10
+    while time.time() < deadline and "gstin" not in alerts(got):
+        time.sleep(0.1)
+        got += fm.process_due()
+    assert "gstin" in alerts(got)

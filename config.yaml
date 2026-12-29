@@ -23,5 +23,6 @@ intervals:                        # how often --run collects
   process_scan_seconds: 60
   heartbeat_seconds: 60
   app_full_snapshot_seconds: 86400  # full app list once a day; only changes in between
+  user_accounts_seconds: 300        # local accounts + who is logged in
 
 policy_file: policy.yaml          # what to watch and detect (Step 10)

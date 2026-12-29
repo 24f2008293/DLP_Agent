@@ -64,6 +64,7 @@ class IntervalsSection(BaseModel):
     process_scan_seconds: int = Field(default=60, ge=5)
     heartbeat_seconds: int = Field(default=60, ge=5)
     app_full_snapshot_seconds: int = Field(default=86400, ge=60)
+    user_accounts_seconds: int = Field(default=300, ge=30)
 
 
 class AgentConfig(BaseModel):

@@ -10,6 +10,8 @@
     python -m agent.main --queue-test-events 1000   # Step 5: put numbered test events in the buffer
     python -m agent.main --flush             # Step 5: send everything in the buffer, then exit
     python -m agent.main --scan-file X.xlsx  # Step 6/8: scan one file and print what it contains
+    python -m agent.main --scan-folder DIR   # discovery scan of files already in a folder
+    python -m agent.main --list-users        # local accounts and who is logged in
 
 Add --config path\\to\\config.yaml if config.yaml is not in the current folder.
 """
@@ -160,16 +162,17 @@ def run_forever(cfg, factory) -> int:
 
     def apply_policy():
         files.policy = pm.policy
-        folders = pm.policy.folders()
-        for f in folders:
+        for f in pm.policy.creatable_folders():
             if not f.exists():
                 try:
                     f.mkdir(parents=True, exist_ok=True)
                     log.info("Created watched folder %s", f)
                 except OSError as e:
                     log.warning("Cannot create watched folder %s: %s", f, e)
-        files.set_folders(folders)
+        files.set_folders(pm.policy.folders())
     apply_policy()
+    if pm.policy.file_scanning.discovery_scan_on_start:
+        files.start_discovery(pm.policy.folders())
 
     usb = None
     if factory.os == "windows":
@@ -180,6 +183,8 @@ def run_forever(cfg, factory) -> int:
         "process_scan": cfg.intervals.process_scan_seconds,
         "app_inventory": cfg.intervals.app_inventory_seconds,
         "heartbeat": cfg.intervals.heartbeat_seconds,
+        "user_accounts": cfg.intervals.user_accounts_seconds,
+        "folders": 60,          # pick up new folders matching wildcards (e.g. a new user)
         "policy": 5,
         "usb": pm.policy.usb.poll_seconds,
     }
@@ -210,6 +215,8 @@ def run_forever(cfg, factory) -> int:
                             "watched_folders": files.watched(),
                             "installed_apps": getattr(collectors.get("app_inventory"), "app_count", None),
                         })])
+                    elif name == "folders":
+                        files.set_folders(pm.policy.folders())
                     elif name == "policy":
                         if pm.reload_if_changed():
                             apply_policy()
@@ -259,6 +266,25 @@ def scan_file(cfg, factory, path: str) -> int:
     return 0
 
 
+def scan_folder(cfg, factory, path: str) -> int:
+    """Discovery scan of one folder: list every file that contains sensitive data."""
+    from agent.collectors.file_monitor import FileMonitor
+    from agent.policy import PolicyManager
+    pm = PolicyManager(cfg.resolve(cfg.policy_file))
+    fm = FileMonitor(factory, pm.policy)
+    files = hits = 0
+    for events in fm.discover(Path(path)):
+        files += 1
+        alerts = [e for e in events if e.event_type == EventType.DLP_ALERT]
+        if alerts:
+            hits += 1
+            worst = "critical" if any(a.severity.value == "critical" for a in alerts) else alerts[0].severity.value
+            rules = ", ".join(f"{a.details['rule']} x{a.details['match_count']}" for a in alerts)
+            print(f"[{worst:<8}] {events[0].details['file_path']}\n           {rules}")
+    print(f"\nScanned {files} file(s); {hits} contain sensitive data.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Endpoint monitoring and DLP agent")
     parser.add_argument("--config", default="config.yaml", help="path to config.yaml")
@@ -279,6 +305,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="send everything in the buffer, then exit")
     parser.add_argument("--scan-file", metavar="PATH",
                         help="scan one file for sensitive data and print the result")
+    parser.add_argument("--scan-folder", metavar="PATH",
+                        help="discovery scan: list every file in a folder that has sensitive data")
+    parser.add_argument("--list-users", action="store_true",
+                        help="print local user accounts and who is logged in")
     parser.add_argument("--flush-timeout", type=float, default=60, metavar="SECONDS",
                         help="give up flushing after this many seconds (default 60)")
     args = parser.parse_args(argv)
@@ -341,6 +371,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.scan_file:
         return scan_file(cfg, factory, args.scan_file)
+
+    if args.scan_folder:
+        return scan_folder(cfg, factory, args.scan_folder)
+
+    if args.list_users:
+        from agent.collectors.user_accounts import UserAccountsCollector
+        users = UserAccountsCollector(factory).scan()
+        print(f"{'USER':<24} {'LOGGED IN':<10} {'SINCE (UTC)':<22} PROFILE")
+        for u in users:
+            print(f"{u['username'][:24]:<24} {'yes' if u['logged_in'] else 'no':<10} "
+                  f"{u.get('login_time') or '':<22} {u.get('profile_path') or ''}")
+        print(f"\nTotal: {len(users)} account(s), {sum(u['logged_in'] for u in users)} logged in")
+        return 0
 
     if args.buffer_status:
         buffer = open_buffer(cfg)

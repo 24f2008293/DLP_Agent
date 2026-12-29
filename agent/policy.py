@@ -6,6 +6,7 @@ it when it changes. An invalid policy is rejected and the previous one is kept.
 
 from __future__ import annotations
 
+import glob
 import logging
 import os
 from pathlib import Path
@@ -49,6 +50,8 @@ class FileScanPolicy(BaseModel):
     debounce_seconds: float = Field(default=2, ge=0, le=60)
     alert_dedup_minutes: float = Field(default=60, ge=0)
     removable_drive_severity: str = "critical"
+    discovery_scan_on_start: bool = False      # also scan files already in watched folders
+    discovery_max_files: int = Field(default=5000, ge=1)
 
     @field_validator("extensions")
     @classmethod
@@ -69,7 +72,27 @@ class Policy(BaseModel):
     usb: UsbPolicy = UsbPolicy()
 
     def folders(self) -> list[Path]:
-        return [Path(os.path.expandvars(os.path.expanduser(f))) for f in self.watched_folders]
+        """Watched folders with %VARS% expanded and * wildcards matched, e.g.
+        C:\\Users\\*\\Documents = every user's Documents folder."""
+        out: list[Path] = []
+        for f in self.watched_folders:
+            f = os.path.expandvars(os.path.expanduser(f))
+            if any(c in f for c in "*?["):
+                out += [Path(m) for m in sorted(glob.glob(f)) if os.path.isdir(m)]
+            else:
+                out.append(Path(f))
+        seen, unique = set(), []
+        for p in out:
+            k = str(p).lower()
+            if k not in seen:
+                seen.add(k)
+                unique.append(p)
+        return unique
+
+    def creatable_folders(self) -> list[Path]:
+        """Plain (non-wildcard) folders, which the agent may create if missing."""
+        return [Path(os.path.expandvars(os.path.expanduser(f))) for f in self.watched_folders
+                if not any(c in f for c in "*?[")]
 
 
 def load_policy(path: Path) -> Policy:

@@ -25,6 +25,7 @@ class EventType(str, Enum):
     FILE_EVENT = "file_event"
     DLP_ALERT = "dlp_alert"
     AGENT_HEARTBEAT = "agent_heartbeat"  # agent is alive; used for "agent offline" alerts
+    USER_ACCOUNT = "user_account"        # local accounts and who is logged in
 
 
 class Severity(str, Enum):

@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 4,
+  "version": 5,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -644,6 +644,96 @@
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Users logged in now",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "description": "Accounts with an active session in the latest user scan (every 5 min).",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 6,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "queryType": "instant",
+          "expr": "count(max by (hostname, user) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", user=\"details.username\", action=\"details.action\", li=\"details.logged_in\" | event_type=\"user_account\" | action=\"snapshot\" | li=\"true\" [6m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 14,
+      "type": "logs",
+      "title": "Users on this machine (accounts, logins, logouts)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 35,
+        "w": 18,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "queryType": "range",
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", user=\"details.username\", action=\"details.action\", li=\"details.logged_in\", since=\"details.login_time\", profile=\"details.profile_path\" | event_type=\"user_account\" | line_format \"{{.hostname}} | {{.user}} | {{.action}} | logged_in={{.li}} since={{.since}} | {{.profile}}\" | keep hostname"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "showLabels": false,
+        "showCommonLabels": false
       }
     }
   ],

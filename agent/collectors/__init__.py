@@ -12,12 +12,16 @@ from agent.schema import EventFactory
 
 from .base import Collector
 from .process_scan import ProcessScanCollector
+from .user_accounts import UserAccountsCollector
 
 log = logging.getLogger(__name__)
 
 
 def build_collectors(factory: EventFactory) -> dict[str, Collector]:
-    collectors: dict[str, Collector] = {"process_scan": ProcessScanCollector(factory)}
+    collectors: dict[str, Collector] = {
+        "process_scan": ProcessScanCollector(factory),
+        "user_accounts": UserAccountsCollector(factory),
+    }
     if factory.os == "windows":
         from .windows.app_inventory import AppInventoryCollector
         collectors["app_inventory"] = AppInventoryCollector(factory)

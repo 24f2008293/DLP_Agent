@@ -202,6 +202,30 @@ Start it again: the buffer drains and nothing is lost.
   size), and the drive is watched automatically. Any hit on a USB drive becomes
   `critical` and is tagged `possible_exfiltration` (best-effort, see DEMO.md).
 
+## Users on the machine
+
+Every 5 minutes (`intervals.user_accounts_seconds`) the agent sends one
+`user_account` event per local account: user name, profile folder, whether the
+profile is loaded, and whether (and since when) the user is logged in; plus
+`login` / `logout` events between scans. Windows reads the registry ProfileList
+(real accounts only); Linux reads `/etc/passwd` (UID >= 1000). Try:
+`.venv\Scripts\python.exe -m agent.main --list-users`.
+
+To watch every user's files, use wildcards in `policy.yaml`:
+`C:\Users\*\Documents` (new users are picked up within a minute).
+
+A Linux or WSL user on the same laptop runs in its own OS / virtual machine, so it
+needs the agent running inside that Linux (the collectors, detector, buffer and
+sender already run on Linux; Linux app inventory and USB detection are not built yet).
+
+## Discovery scan (files already on disk)
+
+The file monitor scans files when they are created or changed. To also scan
+files that were already there:
+- one-off report: `.venv\Scripts\python.exe -m agent.main --scan-folder C:\Users\ponma\Documents`
+- on every agent start: `policy.yaml -> file_scanning.discovery_scan_on_start: true`
+  (runs in the background, capped by `discovery_max_files`).
+
 ## App change reporting (Step 7)
 
 The first scan (and one per `app_full_snapshot_seconds`, default daily) sends the

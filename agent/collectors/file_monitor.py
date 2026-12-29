@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -78,6 +79,7 @@ class FileMonitor:
         self._moved_from: dict[str, str] = {}
         self._lock = threading.Lock()
         self._recent_alerts: dict[tuple[str, str], float] = {}
+        self._discovered: list[Event] = []
         self._started = False
 
     # --- watches -----------------------------------------------------------
@@ -158,10 +160,43 @@ class FileMonitor:
             due = {p: v for p, v in self._pending.items() if now - v.last >= debounce}
             for p in due:
                 del self._pending[p]
-        events: list[Event] = []
+        with self._lock:
+            events, self._discovered = self._discovered, []
         for path, pend in due.items():
             events += self._handle(Path(path), pend)
         return events
+
+    def discover(self, folder: Path, removable: bool = False, max_files: int | None = None):
+        """Discovery scan: scan files ALREADY in a folder (not only new/changed ones).
+        Yields event lists file by file, so callers can stream results."""
+        fs = self.policy.file_scanning
+        limit = max_files or fs.discovery_max_files
+        exts = set(fs.extensions)
+        n = 0
+        for root, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not self._ignored(Path(root) / d)]
+            for name in names:
+                p = Path(root) / name
+                if p.suffix.lower() not in exts or self._ignored(p):
+                    continue
+                n += 1
+                if n > limit:
+                    log.warning("Discovery scan of %s stopped at %d files (discovery_max_files)", folder, limit)
+                    return
+                yield self._handle(p, _Pending("discovery_scan", 0, removable))
+
+    def start_discovery(self, folders: list[Path]) -> None:
+        """Run a discovery scan in the background; results come out of process_due()."""
+        def run():
+            for f in folders:
+                log.info("Discovery scan started: %s", f)
+                count = 0
+                for events in self.discover(f):
+                    count += 1
+                    with self._lock:
+                        self._discovered.extend(events)
+                log.info("Discovery scan finished: %s (%d files)", f, count)
+        threading.Thread(target=run, name="discovery", daemon=True).start()
 
     def scan_now(self, path: Path, removable: bool = False) -> list[Event]:
         """Scan one file immediately (used by --scan-file and tests)."""
