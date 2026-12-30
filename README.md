@@ -55,7 +55,7 @@ How one event flows:
 | Agent | Python 3.10+, psutil, watchdog, pypdf, SQLite | `agent/` |
 | Transport | OpenTelemetry OTLP/HTTP, TLS, bearer token, optional mTLS | `agent/exporter/`, `server/certs/` |
 | Collector | otelcol-contrib 0.167.0 | `server/otelcol/` |
-| Storage | Grafana Loki 3.x | `server/loki/` |
+| Storage | Grafana Loki 3.7.9 | `server/loki/` |
 | Dashboard | Grafana | `server/grafana-config/` |
 | Alerts | Python mailer (SMTP or `.eml` files) | `server/alert_mailer/` |
 
@@ -75,8 +75,11 @@ Everything except the three server programs is in this repo. About 15 minutes:
    https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0
    ("Show all assets") download `otelcol-contrib_0.167.0_windows_amd64.tar.gz`, then
    `tar -xzf` it and put `otelcol-contrib.exe` in `server\otelcol\`.
-3. **Loki:** from https://github.com/grafana/loki/releases download
-   `loki-windows-amd64.exe.zip`, extract the exe into `server\loki\`.
+3. **Loki 3.7.9 (stable):** download
+   https://github.com/grafana/loki/releases/download/v3.7.9/loki-windows-amd64.exe.zip
+   and extract the exe into `server\loki\`. Do **not** use a version marked
+   "Pre-release" or `-rc` (for example 4.0.0-rc): on Windows it stored data but
+   could not read back anything older than ~30 minutes, so the dashboard lost history.
 4. **Grafana:** from https://grafana.com/grafana/download?platform=windows download
    **Standalone Windows Binaries (64 Bit)** (`..._windows_amd64.tar.gz`, *not* ARM64)
    and extract it into `server\grafana\` (`tar -xzf <file>` inside that folder).
@@ -562,6 +565,7 @@ Server side: `server/otelcol/config.yaml` (token, TLS, mTLS, outputs, disk queue
 | `401 Unauthorized` in the agent log | Agent token differs from `DLP_COLLECTOR_TOKEN`. Use the same token on both. |
 | `certificate verify failed` | `ca.crt` on the laptop is not the CA that signed `server.crt`, or the Collector's name/IP is not in the certificate (`generate_certs.py --host <name>`). |
 | Dashboard empty | Loki not running, or the time range is too short; check `server\otelcol\events.json` has events. |
+| Recent data shows but older data (30+ min) disappears | A Loki pre-release (`-rc`) is installed. Check the version at http://localhost:3100/loki/api/v1/status/buildinfo and use stable 3.7.9. |
 | Grafana page does not load | First start loads plugins for up to 2 minutes; refresh. Use the amd64 build, not ARM64. |
 | Files in the watched folder give no alert | Extension not in the policy, file larger than `max_file_mb`, or the same file already alerted within `alert_dedup_minutes`. Try `python -m agent.main --scan-file <file>`. |
 | Two agents running / duplicate events | Run `scripts\stop_all.bat`; don't use `start_all.bat` and the service together. |

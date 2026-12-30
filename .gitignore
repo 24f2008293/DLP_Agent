@@ -28,3 +28,4 @@ server/loki/*.zip
 server/loki/loki-data/
 server/grafana/
 server/otelcol/queue/
+server/loki/*/

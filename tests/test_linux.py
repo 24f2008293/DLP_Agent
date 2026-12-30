@@ -85,3 +85,39 @@ def test_linux_config_and_policy_valid():
     assert ".dlp-agent" in str(cfg.resolve(cfg.buffer.path))
     pol = load_policy(REPO / "policy-linux.yaml")
     assert pol.watched_folders == ["~/DLP-Watched"] and "gstin" in pol.rules.enabled
+
+
+class _P:
+    def __init__(self, **info):
+        self.info = info
+
+
+def test_linux_sessions_uses_login_records_when_present():
+    from agent.collectors.user_accounts import linux_sessions
+    rec = object()
+    assert linux_sessions(users=lambda: [rec], process_iter=lambda attrs: []) == [rec]
+
+
+def test_linux_sessions_falls_back_to_terminals_in_wsl():
+    from agent.collectors.user_accounts import linux_sessions
+    procs = [
+        _P(username="pon", terminal="/dev/pts/0", create_time=200.0),
+        _P(username="pon", terminal="/dev/pts/1", create_time=100.0),   # earliest -> login time
+        _P(username="pon", terminal=None, create_time=50.0),            # background, no terminal
+        _P(username="root", terminal="/dev/pts/2", create_time=10.0),   # root ignored
+        _P(username="daemon", terminal=None, create_time=5.0),
+    ]
+    s = linux_sessions(users=lambda: [], process_iter=lambda attrs: procs)
+    assert [(x.name, x.started) for x in s] == [("pon", 100.0)]
+
+
+def test_wsl_user_reported_logged_in():
+    from agent.collectors.user_accounts import UserAccountsCollector, linux_sessions
+    from agent.schema import EventFactory
+    procs = [_P(username="pon", terminal="/dev/pts/0", create_time=1_700_000_000.0)]
+    c = UserAccountsCollector(
+        EventFactory("a", hostname="Pookie-WSL", os_name="linux"),
+        account_lister=lambda: [{"username": "pon", "uid": 1000, "profile_path": "/home/pon", "profile_loaded": None}],
+        session_lister=lambda: linux_sessions(users=lambda: [], process_iter=lambda attrs: procs))
+    (pon,) = c.scan()
+    assert pon["logged_in"] is True and pon["login_time"].startswith("2023-11-14")

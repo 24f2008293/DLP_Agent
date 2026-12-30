@@ -60,6 +60,30 @@ def linux_accounts() -> list[dict]:
     return out
 
 
+class _Session:
+    def __init__(self, name: str, started: float, terminal: str | None = None):
+        self.name, self.started, self.terminal = name, started, terminal
+
+
+def linux_sessions(users=psutil.users, process_iter=psutil.process_iter) -> list:
+    """Login sessions on Linux. Normally from the login records (utmp). WSL and some
+    containers open terminals without writing login records, so when there are none,
+    a user who has a terminal open (a shell attached to a tty/pty) counts as logged in."""
+    found = list(users())
+    if found:
+        return found
+    by_user: dict[str, _Session] = {}
+    for proc in process_iter(["username", "terminal", "create_time"]):
+        info = proc.info
+        name, tty, started = info.get("username"), info.get("terminal"), info.get("create_time")
+        if not name or not tty or name == "root" or started is None:
+            continue
+        cur = by_user.get(name)
+        if cur is None or started < cur.started:
+            by_user[name] = _Session(name, started, tty)
+    return list(by_user.values())
+
+
 class UserAccountsCollector(Collector):
     name = "user_accounts"
 
@@ -68,7 +92,9 @@ class UserAccountsCollector(Collector):
         if account_lister is None:
             account_lister = windows_accounts if factory.os == "windows" else linux_accounts
         self._accounts = account_lister
-        self._sessions = session_lister or psutil.users
+        if session_lister is None:
+            session_lister = psutil.users if factory.os == "windows" else linux_sessions
+        self._sessions = session_lister
         self._last_logged_in: set[str] | None = None
 
     def scan(self) -> list[dict]:
