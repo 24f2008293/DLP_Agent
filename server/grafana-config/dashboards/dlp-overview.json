@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 6,
+  "version": 7,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -248,6 +248,188 @@
       "timeFrom": "5m"
     },
     {
+      "id": 15,
+      "type": "table",
+      "title": "Agent status (which laptop is online / offline)",
+      "description": "One row per laptop seen in the last 24 hours. Online = heartbeat in the last 5 minutes. Offline = was reporting earlier but has gone quiet (switched off, no network, or the agent was stopped).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "timeFrom": "24h",
+      "hideTimeOverride": false,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (hostname) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\" | event_type=\"agent_heartbeat\" [5m]))",
+          "queryType": "instant",
+          "legendFormat": "",
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "max by (hostname) (max_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\" | event_type=\"agent_heartbeat\" | label_format seen=`{{ __timestamp__ | unixEpochMillis }}` | unwrap seen [24h]))",
+          "queryType": "instant",
+          "legendFormat": "",
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (hostname) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\" | event_type=\"agent_heartbeat\" [24h]))",
+          "queryType": "instant",
+          "legendFormat": "",
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "hostname": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            },
+            "renameByName": {
+              "hostname": "Laptop",
+              "Value #A": "Status",
+              "Value #B": "Last seen",
+              "Value #C": "Heartbeats (24 h)"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Last seen",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "OFFLINE",
+                        "color": "red",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 1,
+                      "to": 1000000000.0,
+                      "result": {
+                        "text": "Online",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OFFLINE",
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "noValue",
+                "value": "OFFLINE"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last seen"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
       "id": 5,
       "type": "bargauge",
       "title": "Sensitive values found, by rule (selected time range)",
@@ -269,7 +451,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -319,7 +501,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -417,7 +599,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 19,
         "w": 24,
         "h": 9
       },
@@ -453,7 +635,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 28,
         "w": 12,
         "h": 7
       },
@@ -489,7 +671,7 @@
       ],
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 28,
         "w": 12,
         "h": 7
       },
@@ -526,7 +708,7 @@
       ],
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 35,
         "w": 8,
         "h": 7
       },
@@ -571,7 +753,7 @@
       ],
       "gridPos": {
         "x": 8,
-        "y": 28,
+        "y": 35,
         "w": 8,
         "h": 7
       },
@@ -620,7 +802,7 @@
       ],
       "gridPos": {
         "x": 16,
-        "y": 28,
+        "y": 35,
         "w": 8,
         "h": 7
       },
@@ -658,7 +840,7 @@
       "description": "Accounts with an active session in the latest user scan (every 5 min).",
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 42,
         "w": 6,
         "h": 7
       },
@@ -713,7 +895,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 35,
+        "y": 42,
         "w": 18,
         "h": 7
       },

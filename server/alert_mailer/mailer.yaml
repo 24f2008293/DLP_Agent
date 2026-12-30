@@ -13,6 +13,7 @@ loki_url: http://localhost:3100
 poll_seconds: 30
 min_severity: critical        # critical, or warning to also mail warnings
 max_alerts_per_email: 50
+agent_offline_minutes: 5     # email when a laptop sends no heartbeat for this long (0 = off)
 
 smtp:
   host: ""                    # e.g. smtp.gmail.com  (empty = save to data\outbox)

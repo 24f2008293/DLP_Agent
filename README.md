@@ -379,6 +379,13 @@ host, rule, count, file, masked example, USB flag). It never sends the same
 alert twice, even after a restart (`data/alert_mailer_state.json`), and does
 not mail old alerts on its first start. If sending fails, it retries next time.
 
+It also watches the agents: when a laptop sends **no heartbeat for 5 minutes**
+(`agent_offline_minutes` in `mailer.yaml`, 0 = off) it emails once
+"OFFLINE: <laptop>, no heartbeat since <time>", and once more when that laptop
+reports again. The dashboard's **Agent status** table shows the same thing: one
+row per laptop seen in the last 24 hours, green *Online* or red *OFFLINE*, with
+the time of its last heartbeat.
+
 - **No mail account yet:** emails are saved as `.eml` files in `data\outbox\`
   (double-click to open in Outlook or Mail).
 - **Gmail:** turn on 2-Step Verification, create an App Password (Google Account

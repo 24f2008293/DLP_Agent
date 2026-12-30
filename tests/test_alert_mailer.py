@@ -23,6 +23,7 @@ def alert(eid, sev="critical", rule="gstin", usb=False):
 class FakeLoki:
     def __init__(self):
         self.values = []          # [(ts_ns, event)]
+        self.last_seen = {}       # {hostname: epoch seconds} for the heartbeat query
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -31,7 +32,16 @@ class FakeLoki:
 
             def do_GET(self):
                 from urllib.parse import parse_qs, urlparse
-                q = parse_qs(urlparse(self.path).query)
+                u = urlparse(self.path)
+                q = parse_qs(u.query)
+                if u.path.endswith("/query"):
+                    res = [{"metric": {"hostname": h}, "value": [0, str(int(ts * 1000))]}
+                           for h, ts in outer.last_seen.items()]
+                    body = json.dumps({"status": "success", "data": {"resultType": "vector", "result": res}}).encode()
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 start, end = int(q["start"][0]), int(q["end"][0])
                 vals = [[str(ts), json.dumps(ev)] for ts, ev in outer.values if start <= ts <= end]
                 body = json.dumps({"status": "success", "data": {"resultType": "streams",
@@ -128,3 +138,35 @@ def test_test_email_to_outbox(tmp_path):
     c = cfg("http://unused")
     out = am.deliver(am.build_email([], c, test=True), c, tmp_path)
     assert out.startswith("saved") and list(tmp_path.glob("*.eml"))
+
+
+def test_agent_offline_then_back_online_emails_once_each(loki, tmp_path):
+    c = cfg(loki.url)
+    state = am.State(tmp_path / "state.json")
+    out = tmp_path / "outbox"
+    now = 1_800_000_000.0
+    loki.last_seen = {"Pookie": now - 30, "Pookie-WSL": now - 600}     # WSL quiet for 10 min
+    off, back = am.check_agents(c, state, out, now=now)
+    assert [h for h, _ in off] == ["Pookie-WSL"] and back == []
+    mails = list(out.glob("*.eml"))
+    assert len(mails) == 1
+    body = mails[0].read_text(encoding="utf-8", errors="replace")
+    assert "OFFLINE" in body and "Pookie-WSL" in body and "Pookie:" not in body
+    # next poll: still offline -> no second email
+    assert am.check_agents(c, state, out, now=now + 30) == ([], [])
+    assert len(list(out.glob("*.eml"))) == 1
+    # state survives a mailer restart
+    assert am.State(tmp_path / "state.json").offline == ["Pookie-WSL"]
+    # agent comes back -> one "back online" email
+    loki.last_seen["Pookie-WSL"] = now + 50
+    off, back = am.check_agents(c, state, out, now=now + 60)
+    assert off == [] and [h for h, _ in back] == ["Pookie-WSL"]
+    assert len(list(out.glob("*.eml"))) == 2
+    assert state.offline == []
+
+
+def test_agent_offline_check_can_be_turned_off(loki, tmp_path):
+    c = cfg(loki.url)
+    c["agent_offline_minutes"] = 0
+    loki.last_seen = {"X": 0.0}
+    assert am.check_agents(c, am.State(tmp_path / "s.json"), tmp_path / "o", now=1e9) == ([], [])
