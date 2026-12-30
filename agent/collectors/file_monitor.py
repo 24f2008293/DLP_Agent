@@ -25,6 +25,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from agent.collectors.extract import UnsupportedFile, extract_text
+from agent.collectors.file_user import file_user
 from agent.detector import detect
 from agent.policy import Policy
 from agent.schema import Event, EventFactory, EventType, Severity
@@ -217,6 +218,7 @@ class FileMonitor:
         except OSError:
             return []
         base["size_bytes"] = size
+        base["user"], base["user_source"] = file_user(path, pend.removable)
         sev = Severity.WARNING if pend.removable else Severity.INFO
         if pend.removable:
             base["possible_exfiltration"] = True
@@ -270,6 +272,8 @@ class FileMonitor:
                 "redacted_samples": m.samples,
                 "file_sha256": data_hash,
                 "removable_drive": pend.removable,
+                "user": base["user"],
+                "user_source": base["user_source"],
             }
             if pend.removable:
                 details["possible_exfiltration"] = True

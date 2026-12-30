@@ -179,6 +179,21 @@ def test_app_diff_collector(tmp_path):
     assert [(e.details["action"], e.details["name"]) for e in c.collect()] == [("removed", "Zoom")]
 
 
+def test_restart_sends_changes_then_full_list(tmp_path):
+    inv = FakeInventory([app("Git", "2.4"), app("Chrome", "130")])
+    AppDiffCollector(FAC, inv, tmp_path / "snap.json", full_snapshot_seconds=3600).collect()
+    # agent restarts later; meanwhile Zoom was installed
+    inv.apps = [app("Git", "2.4"), app("Chrome", "130"), app("Zoom", "6")]
+    c = AppDiffCollector(FAC, inv, tmp_path / "snap.json", full_snapshot_seconds=3600)
+    ev = [(e.details["action"], e.details["name"]) for e in c.collect()]
+    assert ev[0] == ("installed", "Zoom")                               # change reported
+    assert sorted(n for a, n in ev if a == "snapshot") == ["Chrome", "Git", "Zoom"]  # then full list
+    assert c.collect() == []                                            # later: changes only
+    off = AppDiffCollector(FAC, inv, tmp_path / "snap.json", full_snapshot_seconds=3600,
+                           snapshot_on_start=False)
+    assert off.collect() == []
+
+
 def test_app_renamed_on_update_is_one_update(tmp_path):
     a = {"name": "Ollama version 0.40.25", "version": "0.40.25", "scope": "machine",
          "user": None, "registry_view": "64-bit", "registry_key": "Ollama_is1"}
@@ -355,3 +370,40 @@ def test_userprofile_folder_normal_when_running_as_user(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "me"))
     p = Policy(watched_folders=["~/Documents/DLP-Watched"])
     assert p.creatable_folders() == [tmp_path / "me" / "Documents" / "DLP-Watched"]
+
+
+# ---- which user a file belongs to ------------------------------------------------
+
+def test_profile_user_from_path():
+    from agent.collectors.file_user import profile_user
+    assert profile_user(r"C:\Users\ponma\Documents\DLP-Watched\a.txt") == "ponma"
+    assert profile_user("c:/users/Alice/Desktop/x.csv") == "Alice"
+    assert profile_user(r"C:\Users\Public\Documents\x.txt") is None
+    assert profile_user("/home/pon/DLP-Watched/GST.txt") == "pon"
+    assert profile_user("/root/x") == "root"
+    assert profile_user(r"E:\copy.txt") is None and profile_user("/media/usb/x") is None
+
+
+def test_file_user_order():
+    from agent.collectors.file_user import file_user
+    owner = lambda p: "bob"
+    who = lambda: "ponma"
+    assert file_user(r"C:\Users\ponma\Documents\a.txt", owner=owner, logged_in=who) == ("ponma", "profile folder")
+    assert file_user(r"D:\Shared\a.txt", owner=owner, logged_in=who) == ("bob", "file owner")
+    assert file_user(r"D:\Shared\a.txt", owner=lambda p: None, logged_in=who) == ("ponma", "logged-in user")
+    # USB: whoever is logged in comes first (FAT/exFAT drives have no owner)
+    assert file_user(r"E:\a.txt", removable=True, owner=owner, logged_in=who) == ("ponma", "logged-in user")
+    assert file_user(r"E:\a.txt", removable=True, owner=lambda p: None, logged_in=lambda: None) == (None, None)
+
+
+def test_dlp_alert_carries_user(tmp_path):
+    from agent.policy import Policy
+    home = tmp_path / "home" / "pon"
+    home.mkdir(parents=True)
+    f = home / "cards.txt"
+    f.write_text("card 4111 1111 1111 1111 and 5500 0000 0000 0004")
+    fm = FileMonitor(FAC, Policy(watched_folders=[str(home)]))
+    ev = fm.scan_now(f)
+    alerts = [e for e in ev if e.event_type.value == "dlp_alert"]
+    assert alerts and all("user" in a.details and "user_source" in a.details for a in alerts)
+    assert ev[0].details["user_source"] in ("profile folder", "file owner", "logged-in user", None)

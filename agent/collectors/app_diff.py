@@ -52,8 +52,9 @@ class AppDiffCollector:
     name = "app_inventory"
 
     def __init__(self, factory: EventFactory, inventory, state_file: Path,
-                 full_snapshot_seconds: float = 86400):
+                 full_snapshot_seconds: float = 86400, snapshot_on_start: bool = True):
         self.factory = factory
+        self._start_snapshot = snapshot_on_start   # full list on the first collect after start
         self.inventory = inventory          # anything with .scan() -> list[dict]
         self.state_file = Path(state_file)
         self.full_every = full_snapshot_seconds
@@ -78,13 +79,19 @@ class AppDiffCollector:
         self.app_count = len(current)
         old, last_full = self._load()
         now = time.time()
-        if not old or now - last_full >= self.full_every:
+        if not old or now - last_full >= self.full_every or self._start_snapshot:
+            # changes since the agent last ran are still reported, then the full list
+            changes = diff_apps(old, current) if old else []
+            events = [self.factory.make(EventType.APP_INVENTORY, {"action": action, **a})
+                      for action, a in changes]
             snapshot_id = str(uuid.uuid4())
-            events = [self.factory.make(EventType.APP_INVENTORY,
-                                        {"action": "snapshot", "snapshot_id": snapshot_id, **a})
-                      for a in current.values()]
+            events += [self.factory.make(EventType.APP_INVENTORY,
+                                         {"action": "snapshot", "snapshot_id": snapshot_id, **a})
+                       for a in current.values()]
             self._save(current, now)
-            log.info("App inventory: full snapshot of %d apps", len(events))
+            self._start_snapshot = False
+            log.info("App inventory: full snapshot of %d apps%s", len(current),
+                     f" (+{len(changes)} change(s) since last run)" if changes else "")
             return events
         changes = diff_apps(old, current)
         self._save(current, last_full)

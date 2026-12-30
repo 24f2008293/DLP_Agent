@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 7,
+  "version": 9,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -593,7 +593,7 @@
             "type": "loki",
             "uid": "loki-dlp"
           },
-          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\" | event_type=\"dlp_alert\" | line_format \"{{.severity}} | {{.hostname}} | {{.rule}} x{{.count}} | {{.file}} | e.g. {{.sample}} | usb={{.usb}}\" | keep severity",
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\", user=\"details.user\" | event_type=\"dlp_alert\" | line_format \"{{.severity}} | {{.hostname}} | user={{.user}} | {{.rule}} x{{.count}} | {{.file}} | e.g. {{.sample}} | usb={{.usb}}\" | keep severity",
           "queryType": "range"
         }
       ],
@@ -918,6 +918,103 @@
         "dedupStrategy": "none",
         "showLabels": false,
         "showCommonLabels": false
+      }
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Installed apps (latest full list per laptop)",
+      "description": "Every installed application or package, from each laptop's full app list (sent at agent start and once a day). Use the filter icon in a column header to pick a laptop or search an app. If an app was updated in the last day, both versions can appear.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki-dlp"
+      },
+      "timeFrom": "25h",
+      "hideTimeOverride": false,
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki-dlp"
+          },
+          "expr": "sum by (hostname, name, version, publisher, scope) (count_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", hostname=\"hostname\", action=\"details.action\", name=\"details.name\", version=\"details.version\", publisher=\"details.publisher\", scope=\"details.scope\" | event_type=\"app_inventory\" | action=\"snapshot\" [25h]))",
+          "queryType": "instant",
+          "format": "table",
+          "legendFormat": ""
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #A": true,
+              "Value": true
+            },
+            "indexByName": {
+              "hostname": 0,
+              "name": 1,
+              "version": 2,
+              "publisher": 3,
+              "scope": 4
+            },
+            "renameByName": {
+              "hostname": "Laptop",
+              "name": "Application",
+              "version": "Version",
+              "publisher": "Publisher",
+              "scope": "Installed for"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Application",
+                "desc": false
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": true,
+          "reducer": [
+            "count"
+          ],
+          "fields": [
+            "Application"
+          ],
+          "countRows": true
+        },
+        "sortBy": [
+          {
+            "displayName": "Laptop",
+            "desc": false
+          }
+        ]
       }
     }
   ],

@@ -195,10 +195,10 @@ def build_email(alerts: list[dict], cfg: dict, test: bool = False) -> EmailMessa
         d = a.get("details", {})
         usb = "YES (possible exfiltration)" if d.get("removable_drive") else "no"
         when = a.get("timestamp", "")[:19].replace("T", " ") + " UTC"
-        rows_txt.append(f"- [{a.get('severity')}] {when} | {a.get('hostname')} | {d.get('rule')} "
+        rows_txt.append(f"- [{a.get('severity')}] {when} | {a.get('hostname')} | user {d.get('user') or '-'} | {d.get('rule')} "
                         f"x{d.get('match_count')} | {d.get('file_path')} | e.g. {d.get('redacted_sample')} | USB: {usb}")
         rows_html.append("<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in (
-            a.get("severity"), when, a.get("hostname"), d.get("rule"), d.get("match_count"),
+            a.get("severity"), when, a.get("hostname"), d.get("user") or "-", d.get("rule"), d.get("match_count"),
             d.get("file_path"), d.get("redacted_sample"), usb)) + "</tr>")
     more = len(alerts) - len(shown)
     intro = ("This is a test email. If you can read it, alert emails will reach you."
@@ -206,7 +206,7 @@ def build_email(alerts: list[dict], cfg: dict, test: bool = False) -> EmailMessa
     text = "\n".join([intro, ""] + rows_txt + ([f"... and {more} more (see the Grafana dashboard)"] if more else [])
                      + ["", "Dashboard: http://localhost:3000/d/dlp-agent-overview"])
     head = "".join(f"<th align='left'>{h}</th>" for h in
-                   ("Severity", "Time", "Host", "Rule", "Count", "File", "Example (masked)", "USB"))
+                   ("Severity", "Time", "Host", "User", "Rule", "Count", "File", "Example (masked)", "USB"))
     body_html = (f"<p>{html.escape(intro)}</p>"
                  + (f"<table border='1' cellpadding='4' cellspacing='0' style='border-collapse:collapse;"
                     f"font-family:Segoe UI,Arial;font-size:13px'><tr>{head}</tr>{''.join(rows_html)}</table>"

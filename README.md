@@ -254,6 +254,12 @@ Start it again: the buffer drains and nothing is lost.
 - Scanned types: text-like files, Word `.docx`, Excel `.xlsx` and PDF (text PDFs;
   scanned image-only PDFs need OCR, not included).
 - Same file content + same rule alerts once per `alert_dedup_minutes`.
+- Each file event and DLP alert names the **user** it belongs to, with how that
+  was decided (`user_source`): the profile folder in the path (`C:\Users\<name>`,
+  `/home/<name>`), else the file's owner (system accounts skipped), else whoever
+  is logged in. For USB drives the logged-in user comes first, because USB
+  file systems usually have no owner. It is evidence, not proof: a shared or
+  admin account cannot be traced to one person.
 - USB drives are detected by polling drive letters every few seconds. When a
   drive letter appears, WMI adds the vendor, model, hardware serial number and
   PNP device ID, and also catches external USB hard disks (which Windows reports
@@ -322,8 +328,9 @@ files that were already there:
 
 ## App change reporting (Step 7)
 
-The first scan (and one per `app_full_snapshot_seconds`, default daily) sends the
-full list; scans in between send only `installed` / `removed` / `updated` events.
+The first scan after the agent starts (and one per `app_full_snapshot_seconds`,
+default daily) sends the full list, plus any changes since the agent last ran;
+scans in between send only `installed` / `removed` / `updated` events.
 State is kept in `data/app_snapshot.json`.
 
 ## Policy (Step 10)
@@ -336,15 +343,16 @@ and the previous one stays in force.
 ## Dashboard (Step 12)
 
 Downloads (not in Git):
-- **Loki**: `loki-windows-amd64.exe.zip` from https://github.com/grafana/loki/releases -> extract into `server\loki\`
+- **Loki 3.7.9**: https://github.com/grafana/loki/releases/download/v3.7.9/loki-windows-amd64.exe.zip -> extract into `server\loki\` (not a pre-release)
 - **Grafana**: "Standalone Windows Binaries" zip from https://grafana.com/grafana/download?platform=windows -> extract into `server\grafana\`
 
 `scripts\start_all.bat` finds both, provisions the Loki datasource and the
 **DLP Agent Overview** dashboard (`server/grafana-config/dashboards/dlp-overview.json`),
 and opens http://localhost:3000/d/dlp-agent-overview. Panels: critical alerts,
-all alerts, USB events, agents online, alerts by rule and severity, latest
-alerts (redacted), USB events, app changes, apps per host, process events,
-event timeline. The "Critical DLP alerts" tile turns red when there is any.
+all alerts, USB events, agents online, agent status (online / offline per laptop),
+alerts by rule and severity, latest alerts (redacted), USB events, app changes,
+apps per host, process events, event timeline, users, and an **installed apps**
+table (every app per laptop; filter by laptop or search an app from the column headers). The "Critical DLP alerts" tile turns red when there is any.
 
 Loki labels stay low-cardinality (`service_name`); everything else is read from
 the JSON body with `| json`, e.g.
