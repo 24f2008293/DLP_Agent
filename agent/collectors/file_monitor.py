@@ -24,7 +24,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from agent.collectors.extract import UnsupportedFile, extract_text
+from agent.collectors.extract import EncryptedFile, TooLarge, UnsupportedFile, extract
 from agent.collectors.file_user import file_user
 from agent.detector import detect
 from agent.policy import Policy
@@ -35,6 +35,29 @@ log = logging.getLogger(__name__)
 _IGNORE_PREFIXES = ("~$", ".~lock", "~WRL")
 _IGNORE_SUFFIXES = (".tmp", ".crdownload", ".part", ".partial")
 _MAX_RETRIES = 3
+_SEV_ORDER = {"info": 0, "warning": 1, "critical": 2}
+
+
+def _max_sev(a: str, b: str) -> str:
+    return a if _SEV_ORDER[a] >= _SEV_ORDER[b] else b
+
+
+def _sha256(path: Path, chunk: int = 1024 * 1024) -> str:
+    """Hash a file in 1 MB pieces so memory use stays flat whatever the file size."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(chunk):
+            h.update(block)
+    return h.hexdigest()
+
+
+@dataclass
+class _Special:
+    """One finding to alert on: a detector match or a can't-inspect condition."""
+    rule: str
+    category: str
+    severity: str
+    extra: dict
 
 
 @dataclass
@@ -79,7 +102,8 @@ class FileMonitor:
         self._pending: dict[str, _Pending] = {}
         self._moved_from: dict[str, str] = {}
         self._lock = threading.Lock()
-        self._recent_alerts: dict[tuple[str, str], float] = {}
+        self._recent_alerts: dict[tuple, float] = {}
+        self._first_seen: dict[tuple, tuple[str, bool]] = {}   # (hash, rule) -> (first path, was on USB)
         self._discovered: list[Event] = []
         self._started = False
 
@@ -228,9 +252,15 @@ class FileMonitor:
             return events
         if pend.removable and not self.policy.usb.scan_removable_drives:
             return events
+        limit = int(fs.max_file_mb * 1024 * 1024)
+        if size > limit:                      # checked BEFORE reading: big files are never loaded
+            events[0].details.update(scan_skipped=f"larger than limit ({size} > {limit} bytes)",
+                                     too_large=True)
+            log.info("Not scanning %s: %d bytes > limit %d", path, size, limit)
+            return events
         try:
-            data_hash = hashlib.sha256(path.read_bytes()).hexdigest()
-            text = extract_text(path, int(fs.max_file_mb * 1024 * 1024))
+            data_hash = _sha256(path)          # streamed in 1 MB chunks
+            ext = extract(path, limit, fs.max_pdf_pages)
         except PermissionError:
             if pend.retries < _MAX_RETRIES:      # locked (e.g. still being written): try again later
                 with self._lock:
@@ -238,6 +268,17 @@ class FileMonitor:
                                                         pend.removable, pend.retries + 1)
             else:
                 log.warning("Could not read %s (locked)", path)
+            return events
+        except EncryptedFile as e:
+            events[0].details.update(scan_skipped=str(e), encrypted=True)
+            sev = fs.removable_drive_severity if pend.removable else fs.encrypted_file_severity
+            events += self._alerts(path, pend, base, data_hash, [_Special(
+                "encrypted_file", "uninspectable", sev,
+                {"encrypted_kind": e.kind,
+                 "reason": "password-protected: the agent cannot see what is inside"})])
+            return events
+        except TooLarge as e:                  # file grew between stat() and reading
+            events[0].details.update(scan_skipped=str(e), too_large=True)
             return events
         except UnsupportedFile as e:
             events[0].details["scan_skipped"] = str(e)
@@ -247,40 +288,81 @@ class FileMonitor:
             return events
 
         r = self.policy.rules
-        matches = detect(text, r.enabled, r.severity, r.bulk_thresholds)
+        matches = detect(ext.text, r.enabled, r.severity, r.bulk_thresholds)
         events[0].details["scanned"] = True
         events[0].details["dlp_matches"] = len(matches)
+        found = []
+        for m in matches:
+            sev = m.severity
+            extra = {"match_count": m.count, "redacted_sample": m.redacted_sample,
+                     "redacted_samples": m.samples}
+            if m.obfuscated:
+                extra.update(obfuscated=True, obfuscated_count=m.obfuscated,
+                             obfuscation="invisible characters or unusual separators")
+                sev = _max_sev(sev, fs.obfuscated_severity)
+            if pend.removable:
+                sev = fs.removable_drive_severity
+            found.append(_Special(m.rule, m.category, sev, extra))
+        if ext.partial:
+            events[0].details.update(partial_scan=True, pages_total=ext.pages_total,
+                                     pages_scanned=ext.pages_scanned)
+            unscanned = ext.pages_total - ext.pages_scanned
+            found.append(_Special("partial_scan", "uninspectable", fs.partial_scan_severity, {
+                "pages_total": ext.pages_total, "pages_scanned": ext.pages_scanned,
+                "pages_unscanned": unscanned,
+                "reason": f"PDF has {ext.pages_total} pages; only the first {ext.pages_scanned} "
+                          f"were scanned, {unscanned} not scanned"}))
+        events += self._alerts(path, pend, base, data_hash, found)
+        return events
+
+    def _alerts(self, path: Path, pend: "_Pending", base: dict, data_hash: str | None,
+                found: list["_Special"]) -> list[Event]:
+        """Turn findings into dlp_alert events, applying duplicate suppression.
+
+        Duplicates (same file content + rule) are suppressed for alert_dedup_minutes,
+        EXCEPT a copy onto a USB drive: that always alerts again, as critical, and
+        says when/where the same content was detected before."""
+        fs = self.policy.file_scanning
         window = fs.alert_dedup_minutes * 60
         now = time.monotonic()
-        for m in matches:
-            key = (data_hash, m.rule)
+        out = []
+        for f in found:
+            key = (data_hash or str(path), f.rule)
             last = self._recent_alerts.get(key)
-            if last is not None and now - last < window:
-                continue
-            self._recent_alerts[key] = now
-            severity = m.severity
-            if pend.removable:
-                severity = fs.removable_drive_severity
+            severity = f.severity
             details = {
-                "rule": m.rule,
-                "category": m.category,
+                "rule": f.rule,
+                "category": f.category,
                 "file_path": str(path),
                 "file_name": path.name,
                 "action": pend.action,
-                "match_count": m.count,
-                "redacted_sample": m.redacted_sample,
-                "redacted_samples": m.samples,
                 "file_sha256": data_hash,
                 "removable_drive": pend.removable,
                 "user": base["user"],
                 "user_source": base["user_source"],
+                **f.extra,
             }
             if pend.removable:
                 details["possible_exfiltration"] = True
-            events.append(self.factory.make(EventType.DLP_ALERT, details, Severity(severity)))
+                usb_key = key + ("usb", str(path))
+                if usb_key in self._recent_alerts and now - self._recent_alerts[usb_key] < window:
+                    continue                      # same file on the same USB path: already alerted
+                self._recent_alerts[usb_key] = now
+                prev = self._first_seen.get(key)
+                if prev and not prev[1]:          # first detected outside USB, now copied to USB
+                    details.update(escalated=True, previously_detected_path=prev[0],
+                                   escalation="sensitive file copied to a USB drive after earlier detection")
+                    severity = "critical"
+            elif last is not None and now - last < window:
+                continue
+            self._recent_alerts[key] = now
+            self._first_seen.setdefault(key, (str(path), pend.removable))
+            out.append(self.factory.make(EventType.DLP_ALERT, details, Severity(severity)))
         self._prune_alerts(now, window)
-        return events
+        return out
 
     def _prune_alerts(self, now: float, window: float) -> None:
         if len(self._recent_alerts) > 10_000:
             self._recent_alerts = {k: t for k, t in self._recent_alerts.items() if now - t < window}
+        if len(self._first_seen) > 50_000:
+            self._first_seen.clear()

@@ -9,7 +9,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from .normalize import canonical, deobfuscate, plausible_grouping
 from .rules import DEFAULT_ENABLED, RULES, Match, Rule
+
+
+def _hits(rule: Rule, text: str) -> list[str]:
+    hits = [m.group(rule.group) for m in rule.pattern.finditer(text)]
+    for pattern, group in rule.alt:
+        hits += [m.group(group) for m in pattern.finditer(text)]
+    return [v for v in hits if rule.validate(v)]
 
 
 def detect(text: str, rules: Iterable[str] | None = None,
@@ -26,32 +34,37 @@ def detect(text: str, rules: Iterable[str] | None = None,
     names = list(rules) if rules is not None else DEFAULT_ENABLED
     severity_overrides = severity_overrides or {}
     bulk_thresholds = bulk_thresholds or {}
+    clean = deobfuscate(text)
+    check_hidden = clean != text          # only when the text had something to undo
     out: list[Match] = []
     for name in names:
         rule = RULES.get(name)
         if rule is None:
             continue
+        values = _hits(rule, text)
+        plain = {canonical(v) for v in values}
+        hidden = []
+        if check_hidden:
+            # values that only appear once invisible characters / odd separators are removed
+            hidden = [v for v in _hits(rule, clean)
+                      if canonical(v) not in plain and plausible_grouping(v)]
+        if not values and not hidden:
+            continue
         seen: set[str] = set()
-        count = 0
         samples: list[str] = []
-        hits = [m.group(rule.group) for m in rule.pattern.finditer(text)]
-        for pattern, group in rule.alt:
-            hits += [m.group(group) for m in pattern.finditer(text)]
-        for value in hits:
-            if not rule.validate(value):
-                continue
-            count += 1
-            if value not in seen:
-                seen.add(value)
+        for value in values + hidden:
+            key = canonical(value)
+            if key not in seen:
+                seen.add(key)
                 if len(samples) < 3:
                     samples.append(rule.redact(value))
-        if count:
-            severity = severity_overrides.get(name, rule.severity)
-            threshold = bulk_thresholds.get(name)
-            if threshold and len(seen) >= threshold:
-                severity = "critical"
-            out.append(Match(rule=name, count=count, redacted_sample=samples[0],
-                             severity=severity, category=rule.category, samples=samples))
+        severity = severity_overrides.get(name, rule.severity)
+        threshold = bulk_thresholds.get(name)
+        if threshold and len(seen) >= threshold:
+            severity = "critical"
+        out.append(Match(rule=name, count=len(values) + len(hidden), redacted_sample=samples[0],
+                         severity=severity, category=rule.category, samples=samples,
+                         obfuscated=len(hidden)))
     return out
 
 

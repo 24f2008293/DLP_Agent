@@ -43,11 +43,15 @@ rules:
     ifsc_code: 20
 
 file_scanning:
-  extensions: [.txt, .csv, .tsv, .log, .json, .xml, .md, .ini, .yaml, .yml, .sql, .html, .docx, .xlsx, .pdf]
+  extensions: [.txt, .csv, .tsv, .log, .json, .xml, .md, .ini, .yaml, .yml, .sql, .html, .docx, .xlsx, .pdf, .zip]
   max_file_mb: 50               # bigger files are logged but not scanned
   debounce_seconds: 2           # wait until a file is quiet for this long before scanning
   alert_dedup_minutes: 60       # same file content + same rule alerts once per window
   removable_drive_severity: critical   # any hit on a USB drive becomes this severity
+  max_pdf_pages: 200            # PDFs longer than this are scanned partly and flagged
+  encrypted_file_severity: warning    # password-protected file the agent cannot inspect (critical on USB)
+  partial_scan_severity: warning      # PDF with pages left unscanned
+  obfuscated_severity: critical       # identifiers hidden with invisible characters / unusual separators
   discovery_scan_on_start: false  # true = also scan files ALREADY in watched folders at start
   discovery_max_files: 5000       # stop a discovery scan after this many files per folder
 

@@ -45,6 +45,7 @@ class Match:
     severity: str
     category: str
     samples: list[str] = field(default_factory=list)   # up to 3 redacted samples
+    obfuscated: int = 0                                  # how many were hidden (invisible chars / odd separators)
 
 
 # --- redaction helpers -------------------------------------------------------

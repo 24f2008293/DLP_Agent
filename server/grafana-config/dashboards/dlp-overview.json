@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 9,
+  "version": 10,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -444,7 +444,7 @@
             "type": "loki",
             "uid": "loki-dlp"
           },
-          "expr": "sum by (rule) (sum_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", rule=\"details.rule\", count=\"details.match_count\" | event_type=\"dlp_alert\" | unwrap count [$__range]))",
+          "expr": "sum by (rule) (sum_over_time({service_name=\"dlp-agent\"} | json event_type=\"event_type\", rule=\"details.rule\", count=\"details.match_count\" | event_type=\"dlp_alert\" | count!=\"\" | unwrap count | __error__=\"\" [$__range]))",
           "queryType": "instant",
           "legendFormat": "{{rule}}"
         }
@@ -593,7 +593,7 @@
             "type": "loki",
             "uid": "loki-dlp"
           },
-          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\", user=\"details.user\" | event_type=\"dlp_alert\" | line_format \"{{.severity}} | {{.hostname}} | user={{.user}} | {{.rule}} x{{.count}} | {{.file}} | e.g. {{.sample}} | usb={{.usb}}\" | keep severity",
+          "expr": "{service_name=\"dlp-agent\"} | json event_type=\"event_type\", severity=\"severity\", hostname=\"hostname\", rule=\"details.rule\", count=\"details.match_count\", file=\"details.file_path\", sample=\"details.redacted_sample\", usb=\"details.removable_drive\", user=\"details.user\", reason=\"details.reason\", obf=\"details.obfuscated\", esc=\"details.escalated\" | event_type=\"dlp_alert\" | line_format \"{{.severity}} | {{.hostname}} | user={{.user}} | {{.rule}} x{{.count}} | {{.file}} | e.g. {{.sample}} | usb={{.usb}}{{if .obf}} | HIDDEN with invisible chars / odd separators{{end}}{{if .esc}} | ESCALATED: copied to USB after earlier detection{{end}}{{if .reason}} | {{.reason}}{{end}}\" | keep severity",
           "queryType": "range"
         }
       ],

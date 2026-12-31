@@ -189,6 +189,16 @@ def build_email(alerts: list[dict], cfg: dict, test: bool = False) -> EmailMessa
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain="dlp-agent")
 
+    def note(d: dict) -> str:
+        parts = []
+        if d.get("escalated"):
+            parts.append("ESCALATED: copied to USB after earlier detection")
+        if d.get("obfuscated"):
+            parts.append("hidden with invisible characters / unusual separators")
+        if d.get("reason"):
+            parts.append(d["reason"])
+        return "; ".join(parts) or "-"
+
     shown = alerts[: cfg["max_alerts_per_email"]]
     rows_txt, rows_html = [], []
     for a in shown:
@@ -196,17 +206,18 @@ def build_email(alerts: list[dict], cfg: dict, test: bool = False) -> EmailMessa
         usb = "YES (possible exfiltration)" if d.get("removable_drive") else "no"
         when = a.get("timestamp", "")[:19].replace("T", " ") + " UTC"
         rows_txt.append(f"- [{a.get('severity')}] {when} | {a.get('hostname')} | user {d.get('user') or '-'} | {d.get('rule')} "
-                        f"x{d.get('match_count')} | {d.get('file_path')} | e.g. {d.get('redacted_sample')} | USB: {usb}")
+                        f"x{d.get('match_count') or '-'} | {d.get('file_path')} | e.g. {d.get('redacted_sample') or '-'} | USB: {usb}"
+                        f" | {note(d)}")
         rows_html.append("<tr>" + "".join(f"<td>{html.escape(str(v))}</td>" for v in (
-            a.get("severity"), when, a.get("hostname"), d.get("user") or "-", d.get("rule"), d.get("match_count"),
-            d.get("file_path"), d.get("redacted_sample"), usb)) + "</tr>")
+            a.get("severity"), when, a.get("hostname"), d.get("user") or "-", d.get("rule"), d.get("match_count") or "-",
+            d.get("file_path"), d.get("redacted_sample") or "-", usb, note(d))) + "</tr>")
     more = len(alerts) - len(shown)
     intro = ("This is a test email. If you can read it, alert emails will reach you."
              if test else "New data loss prevention alerts were detected. Sensitive values are masked.")
     text = "\n".join([intro, ""] + rows_txt + ([f"... and {more} more (see the Grafana dashboard)"] if more else [])
                      + ["", "Dashboard: http://localhost:3000/d/dlp-agent-overview"])
     head = "".join(f"<th align='left'>{h}</th>" for h in
-                   ("Severity", "Time", "Host", "User", "Rule", "Count", "File", "Example (masked)", "USB"))
+                   ("Severity", "Time", "Host", "User", "Rule", "Count", "File", "Example (masked)", "USB", "Note"))
     body_html = (f"<p>{html.escape(intro)}</p>"
                  + (f"<table border='1' cellpadding='4' cellspacing='0' style='border-collapse:collapse;"
                     f"font-family:Segoe UI,Arial;font-size:13px'><tr>{head}</tr>{''.join(rows_html)}</table>"

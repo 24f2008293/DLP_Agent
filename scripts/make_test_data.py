@@ -102,18 +102,22 @@ def write_docx(path: Path, paragraphs: list[str]) -> None:
                    + body + "</w:body></w:document>")
 
 
-def write_pdf(path: Path, lines: list[str]) -> None:
-    """Minimal one-page text PDF (standard Helvetica font), no extra packages."""
+def write_pdf(path: Path, lines: list[str], pages: list[list[str]] | None = None) -> None:
+    """Minimal text PDF (standard Helvetica font), no extra packages.
+    `lines` is page 1; `pages` adds more pages (each a list of lines)."""
     def esc(t):
         return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-    text = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({esc(l)}) Tj T*" for l in lines) + " ET"
-    objs = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        f"<< /Length {len(text)} >>\nstream\n{text}\nendstream",
-    ]
+    all_pages = [lines] + list(pages or [])
+    n = len(all_pages)
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(n))
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            f"<< /Type /Pages /Kids [{kids}] /Count {n} >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, pg in enumerate(all_pages):
+        text = "BT /F1 11 Tf 50 790 Td 14 TL " + " ".join(f"({esc(l)}) Tj T*" for l in pg) + " ET"
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+                    f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>")
+        objs.append(f"<< /Length {len(text)} >>\nstream\n{text}\nendstream")
     out, offsets = b"%PDF-1.4\n", []
     for i, o in enumerate(objs, 1):
         offsets.append(len(out))

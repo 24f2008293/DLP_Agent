@@ -45,13 +45,25 @@ class RulesPolicy(BaseModel):
 
 class FileScanPolicy(BaseModel):
     extensions: list[str] = [".txt", ".csv", ".tsv", ".log", ".json", ".xml", ".md", ".ini",
-                             ".yaml", ".yml", ".sql", ".html", ".docx", ".xlsx", ".pdf"]
+                             ".yaml", ".yml", ".sql", ".html", ".docx", ".xlsx", ".pdf", ".zip"]
     max_file_mb: float = Field(default=20, gt=0, le=500)
+    max_pdf_pages: int = Field(default=200, ge=1, le=10000)   # longer PDFs get a partial-scan alert
+    encrypted_file_severity: str = "warning"     # password-protected file the agent cannot inspect
+    partial_scan_severity: str = "warning"       # PDF longer than max_pdf_pages
+    obfuscated_severity: str = "critical"        # identifiers hidden with invisible chars / odd separators
     debounce_seconds: float = Field(default=2, ge=0, le=60)
     alert_dedup_minutes: float = Field(default=60, ge=0)
     removable_drive_severity: str = "critical"
     discovery_scan_on_start: bool = False      # also scan files already in watched folders
     discovery_max_files: int = Field(default=5000, ge=1)
+
+    @field_validator("removable_drive_severity", "encrypted_file_severity",
+                     "partial_scan_severity", "obfuscated_severity")
+    @classmethod
+    def _severity(cls, v: str) -> str:
+        if v not in SEVERITIES:
+            raise ValueError(f"severity must be one of {sorted(SEVERITIES)}")
+        return v
 
     @field_validator("extensions")
     @classmethod

@@ -267,6 +267,23 @@ Start it again: the buffer drains and nothing is lost.
   is watched automatically. Any hit on a USB drive becomes
   `critical` and is tagged `possible_exfiltration` (best-effort: the source process is not known).
 
+## Extra protections (added 31 Dec 2026)
+
+| # | Protection | What happens | Setting in `policy.yaml` |
+|---|---|---|---|
+| 1 | **USB escalation** | A file already detected elsewhere that is copied to a USB drive raises a fresh **critical** alert even inside the duplicate window, marked `escalated` with the path where it was first seen. Re-saving the same USB copy does not repeat it; each new copy does. | `alert_dedup_minutes` |
+| 2 | **Obfuscated data** | Identifiers hidden with invisible characters (zero-width space/joiner, word joiner, soft hyphen, direction marks), full-width look-alikes, or unusual separators (`4111.1111.1111.1111`, `A B C P D 1 2 3 4 F`, `27.AAPFU.0939F.1ZV`, non-breaking or thin spaces) are found, flagged `obfuscated`, and raised to critical. Hidden numbers must still be grouped like a real card or Aadhaar, so timestamps and version numbers are not reported. | `obfuscated_severity` |
+| 3 | **Password-protected files** | An encrypted PDF, password-protected Word/Excel file or encrypted zip gives an `encrypted_file` alert (category `uninspectable`): its contents cannot be checked. Critical on a USB drive. PDFs that open without a password are still scanned. | `encrypted_file_severity` |
+| 4 | **Partial PDF scans** | A PDF longer than the page limit gives a `partial_scan` alert with the total, scanned and unscanned page counts. | `max_pdf_pages`, `partial_scan_severity` |
+| 5 | **Size check first** | The size limit is checked before a file is opened, so an oversized file is never read; the file event says `too_large`. Files within the limit are fingerprinted in 1 MB pieces, never loaded whole for hashing. | `max_file_mb` |
+
+Demo of all five with the real agent code and your `policy.yaml`:
+```
+.venv\Scripts\python.exe scripts\demo_requirements.py          # prints PASS/FAIL for each check
+.venv\Scripts\python.exe scripts\demo_requirements.py --send   # also shows the alerts on the dashboard
+```
+Tests: `tests/test_new_requirements.py`.
+
 ## Users on the machine
 
 Every 5 minutes (`intervals.user_accounts_seconds`) the agent sends one
